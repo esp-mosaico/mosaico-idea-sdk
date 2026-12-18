@@ -1,0 +1,63 @@
+{
+ "note": "The framework's GSP system scene: one scene, linked from the fragments below in paint order by tools/mosaico_scene_link.py (docs/DEVELOPMENT.md, The GSP UI; docs/GSP-UI-ARCHITECTURE.md). Bottom to top, as the LVGL runtime stacks its surfaces once its runtime raises are folded into one static order (the inventory's proposed order): the Home page flow with the mode pages (placeholders until product ABI v3; page 0 holds the M4a wordmark and icon), the position dots, the control centre drawer, the status bar, the voice card, the HUD, the boot and provisioning overlay, the first-run guide (raised over the overlay as LVGL raises it), the XiaoZhi activation page (LVGL raises it above every overlay when it shows), the toast, the wake-guard pill, the home bar and the screen-off overlay. Colour themes are the runtime colours C sets: the system accent (the toast, the pill, the selected dot and the control centre's controls) the HUD's accent (set when the HUD shows) the status bar's tints (the battery, the Wi-Fi and the AI indicator) and the guide's key fill (the accent pre-blended over the key).",
+ "screen": "system",
+ "w": 480,
+ "h": 480,
+ "screen_bg": "#000000",
+ "swipe": false,
+ "input_policy": {
+  "home_origin_y": 456,
+  "reserved_callbacks": ["panel_back"]
+ },
+ "themes": {
+  "accent": {
+   "type": "color",
+   "default": "#8CBAFF",
+   "dynamic": true
+  },
+  "hud_accent": {
+   "type": "color",
+   "default": "#8CBAFF",
+   "dynamic": true
+  },
+  "battery": {
+   "type": "color",
+   "default": "#FFFFFF",
+   "dynamic": true
+  },
+  "wifi_tint": {
+   "type": "color",
+   "default": "#FFFFFF",
+   "dynamic": true
+  },
+  "guide_key_fill": {
+   "type": "color",
+   "default": "#8C5D42",
+   "dynamic": true
+  },
+  "bot_tint": {
+   "type": "color",
+   "default": "#FFFFFF",
+   "dynamic": true
+  }
+ },
+ "fragments": [
+  "fragments/home.json",
+  "fragments/wordmark.json",
+  "fragments/icon.json",
+  "fragments/dots.json",
+  "fragments/panel.json",
+  "fragments/status.json",
+  "fragments/voice.json",
+  "fragments/hud.json",
+  "fragments/boot.json",
+  "fragments/guide.json",
+  "fragments/activation.json",
+  "fragments/toast.json",
+  "fragments/pill.json",
+  "fragments/homebar.json",
+  "fragments/pairing.json",
+  "fragments/charging.json",
+  "fragments/off.json"
+ ]
+}

@@ -1,0 +1,50 @@
+{
+  "fragment": "product_home",
+  "objects": [
+    {
+      "type": "label",
+      "name": "title",
+      "x": 40,
+      "y": 135,
+      "w": 400,
+      "font": "mosaico_body_24",
+      "fg_color": "#FFFFFF",
+      "text_align": "center",
+      "text": "New Product"
+    },
+    {
+      "type": "label",
+      "name": "description",
+      "x": 40,
+      "y": 195,
+      "w": 400,
+      "font": "mosaico_body_24",
+      "fg_color": "#ADB6C6",
+      "text_align": "center",
+      "text": "Tap to run action"
+    },
+    {
+      "type": "container",
+      "name": "action_button",
+      "x": 40,
+      "y": 270,
+      "w": 400,
+      "h": 80
+    },
+    {
+      "type": "label",
+      "name": "action",
+      "x": 0,
+      "y": 15,
+      "w": 400,
+      "font": "mosaico_body_24",
+      "fg_color": "#CEAA6B",
+      "text_align": "center",
+      "text": "0",
+      "bind": "action_text",
+      "bind_target": "text",
+      "font_charset": "01",
+      "parent_name": "action_button"
+    }
+  ]
+}

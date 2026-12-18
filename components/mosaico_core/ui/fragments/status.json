@@ -1,0 +1,391 @@
+{
+  "fragment": "status",
+  "note": "S4 status bar (the LVGL UI's, the parity reference), shared UI above the page roots (docs/GSP-UI-ARCHITECTURE.md). GSP constructs: the bar is one `container` whose black fill is a `rect` of its own, which a product's full-bleed scene hides (mosaico_rt_set_status_bar_transparent(), main 1d6dbb9); the clock is a `label` with a text bind, whose characters — digits, ':' and '-' — neither kern nor overlap, so GSP's own runtime text lands where LVGL puts it (decision O2); each indicator state is its own icon `label`, because GSP cannot change a label's glyph, and C shows the one the state names; the battery level and unknown dash are tiny native-size tinted A8 images preserving the reference's radius-one corner coverage; C selects one of the sixteen exact fill widths. Tints are dynamic theme tokens rather than colour binds, because a token is the colour GSP can animate (gspc generates play_/animate_/stop_ for a theme colour and only set_ for a colour bind): `wifi_tint` and `bot_tint` carry the indicator colours and the connecting pulse, one GSP playback each (LVGL fades text_opa 110..255 over the bar's uniform black, so the pre-blended colour at 110 is the playback's other end, decision O3), and `battery` carries the outline, the level and the dash together. The mode name is the product's (R.ad->modes[].zh/.en), drawn in mosaico_emphasis_20, the same face as the clock, in the middle of the bar (status_name) and hidden by the runtime a few seconds after the page settles.",
+  "objects": [
+    {
+      "type": "container",
+      "name": "status",
+      "x": 0,
+      "y": 0,
+      "w": 480,
+      "h": 48,
+      "hidden": true,
+      "bind": "status_visible",
+      "bind_target": "visible"
+    },
+    {
+      "type": "rect",
+      "name": "status_fill",
+      "parent_name": "status",
+      "x": 0,
+      "y": 0,
+      "w": 480,
+      "h": 48,
+      "bg_color": "#000000",
+      "bind": "status_fill_visible",
+      "bind_target": "visible"
+    },
+    {
+      "type": "container",
+      "name": "status_left",
+      "parent_name": "status",
+      "x": {
+        "default": 0,
+        "min": 0,
+        "max": 24
+      },
+      "y": 0,
+      "w": 480,
+      "h": 48
+    },
+    {
+      "type": "container",
+      "name": "status_right",
+      "parent_name": "status",
+      "x": {
+        "default": 0,
+        "min": -24,
+        "max": 0
+      },
+      "y": 0,
+      "w": 480,
+      "h": 48
+    },
+    {
+      "type": "label",
+      "name": "status_time",
+      "parent_name": "status_left",
+      "x": 28,
+      "y": 12,
+      "w": 49,
+      "font": "mosaico_emphasis_20",
+      "fg_color": "#FFFFFF",
+      "text_align": "left",
+      "text": "",
+      "font_charset": "0123456789:-",
+      "bind": "status_time",
+      "bind_target": "text"
+    },
+    {
+      "type": "label",
+      "name": "status_name",
+      "parent_name": "status",
+      "x": 152,
+      "y": 12,
+      "w": 176,
+      "font": "mosaico_emphasis_20",
+      "fg_color": "#FFFFFF",
+      "text_align": "center",
+      "text": "",
+      "hidden": true,
+      "font_charset": " !#$%&()+,-.0123456789:;<=>?@ABGHIMNOQSUW[]^_`bcdehilmnoquvyz{|}~·×…←↑→↓✓《》「」一上下不与中为主了产亮从他以位住体作使保信先入关其内册再准出击分切别到制前功加务动助势区单占即厂双反取可台右号名后向听启和品回在备复失始存完定实容密对导将小尚就屏左已幕应底度开式引当录待心忆快忽态思恢息情感成或手打执扫报拉择持挂按换捷掌接控提握播操文新方无时智暂服未机束杠松查样检模横次正步永沿法注消添清滑点熄状独理用由略登的看知码示离称稍立等管系线绑结络统继绪续缘网置考聆自节行触言认记设证识试话详语误说请调败账起跳转轻输边过返进连选通速部配重量钟键长闭防除静面音页顶馈验默，",
+      "bind": "status_name",
+      "bind_target": "text"
+    },
+    {
+      "type": "label",
+      "name": "status_wifi",
+      "parent_name": "status_right",
+      "x": 336,
+      "y": 12,
+      "icon": "mosaico_icon_wifi_26",
+      "fg_color": {
+        "theme": "wifi_tint"
+      },
+      "hidden": true
+    },
+    {
+      "type": "label",
+      "name": "status_wifi_off",
+      "parent_name": "status_right",
+      "x": 336,
+      "y": 12,
+      "icon": "mosaico_icon_wifi_off_26",
+      "fg_color": {
+        "theme": "wifi_tint"
+      },
+      "hidden": true
+    },
+    {
+      "type": "label",
+      "name": "status_bot",
+      "parent_name": "status_right",
+      "x": 376,
+      "y": 12,
+      "icon": "mosaico_icon_bot_26",
+      "fg_color": {
+        "theme": "bot_tint"
+      },
+      "hidden": true
+    },
+    {
+      "type": "label",
+      "name": "status_bot_off",
+      "parent_name": "status_right",
+      "x": 376,
+      "y": 12,
+      "icon": "mosaico_icon_bot_off_26",
+      "fg_color": {
+        "theme": "bot_tint"
+      },
+      "hidden": true
+    },
+    {
+      "type": "label",
+      "name": "status_battery",
+      "parent_name": "status_right",
+      "x": 416,
+      "y": 9,
+      "icon": "mosaico_icon_battery_32",
+      "fg_color": {
+        "theme": "battery"
+      },
+      "hidden": true
+    },
+    {
+      "type": "container",
+      "name": "status_level",
+      "parent_name": "status_right",
+      "x": 422,
+      "y": 20,
+      "w": 16,
+      "h": 10,
+      "hidden": true,
+      "bind": "status_level_visible",
+      "bind_target": "visible"
+    },
+    {
+      "type": "image",
+      "name": "status_level_01",
+      "parent_name": "status_level",
+      "x": 0,
+      "y": 0,
+      "w": 1,
+      "h": 10,
+      "image": "../images/coverage/battery_level_01.svg",
+      "fit": "stretch",
+      "tint": "#FFFFFF",
+      "hidden": true
+    },
+    {
+      "type": "image",
+      "name": "status_level_02",
+      "parent_name": "status_level",
+      "x": 0,
+      "y": 0,
+      "w": 2,
+      "h": 10,
+      "image": "../images/coverage/battery_level_02.svg",
+      "fit": "stretch",
+      "tint": "#FFFFFF",
+      "hidden": true
+    },
+    {
+      "type": "image",
+      "name": "status_level_03",
+      "parent_name": "status_level",
+      "x": 0,
+      "y": 0,
+      "w": 3,
+      "h": 10,
+      "image": "../images/coverage/battery_level_03.svg",
+      "fit": "stretch",
+      "tint": "#FFFFFF",
+      "hidden": true
+    },
+    {
+      "type": "image",
+      "name": "status_level_04",
+      "parent_name": "status_level",
+      "x": 0,
+      "y": 0,
+      "w": 4,
+      "h": 10,
+      "image": "../images/coverage/battery_level_04.svg",
+      "fit": "stretch",
+      "tint": "#FFFFFF",
+      "hidden": true
+    },
+    {
+      "type": "image",
+      "name": "status_level_05",
+      "parent_name": "status_level",
+      "x": 0,
+      "y": 0,
+      "w": 5,
+      "h": 10,
+      "image": "../images/coverage/battery_level_05.svg",
+      "fit": "stretch",
+      "tint": "#FFFFFF",
+      "hidden": true
+    },
+    {
+      "type": "image",
+      "name": "status_level_06",
+      "parent_name": "status_level",
+      "x": 0,
+      "y": 0,
+      "w": 6,
+      "h": 10,
+      "image": "../images/coverage/battery_level_06.svg",
+      "fit": "stretch",
+      "tint": "#FFFFFF",
+      "hidden": true
+    },
+    {
+      "type": "image",
+      "name": "status_level_07",
+      "parent_name": "status_level",
+      "x": 0,
+      "y": 0,
+      "w": 7,
+      "h": 10,
+      "image": "../images/coverage/battery_level_07.svg",
+      "fit": "stretch",
+      "tint": "#FFFFFF",
+      "hidden": true
+    },
+    {
+      "type": "image",
+      "name": "status_level_08",
+      "parent_name": "status_level",
+      "x": 0,
+      "y": 0,
+      "w": 8,
+      "h": 10,
+      "image": "../images/coverage/battery_level_08.svg",
+      "fit": "stretch",
+      "tint": "#FFFFFF",
+      "hidden": true
+    },
+    {
+      "type": "image",
+      "name": "status_level_09",
+      "parent_name": "status_level",
+      "x": 0,
+      "y": 0,
+      "w": 9,
+      "h": 10,
+      "image": "../images/coverage/battery_level_09.svg",
+      "fit": "stretch",
+      "tint": "#FFFFFF",
+      "hidden": true
+    },
+    {
+      "type": "image",
+      "name": "status_level_10",
+      "parent_name": "status_level",
+      "x": 0,
+      "y": 0,
+      "w": 10,
+      "h": 10,
+      "image": "../images/coverage/battery_level_10.svg",
+      "fit": "stretch",
+      "tint": "#FFFFFF",
+      "hidden": true
+    },
+    {
+      "type": "image",
+      "name": "status_level_11",
+      "parent_name": "status_level",
+      "x": 0,
+      "y": 0,
+      "w": 11,
+      "h": 10,
+      "image": "../images/coverage/battery_level_11.svg",
+      "fit": "stretch",
+      "tint": "#FFFFFF",
+      "hidden": true
+    },
+    {
+      "type": "image",
+      "name": "status_level_12",
+      "parent_name": "status_level",
+      "x": 0,
+      "y": 0,
+      "w": 12,
+      "h": 10,
+      "image": "../images/coverage/battery_level_12.svg",
+      "fit": "stretch",
+      "tint": "#FFFFFF",
+      "hidden": true
+    },
+    {
+      "type": "image",
+      "name": "status_level_13",
+      "parent_name": "status_level",
+      "x": 0,
+      "y": 0,
+      "w": 13,
+      "h": 10,
+      "image": "../images/coverage/battery_level_13.svg",
+      "fit": "stretch",
+      "tint": "#FFFFFF",
+      "hidden": true
+    },
+    {
+      "type": "image",
+      "name": "status_level_14",
+      "parent_name": "status_level",
+      "x": 0,
+      "y": 0,
+      "w": 14,
+      "h": 10,
+      "image": "../images/coverage/battery_level_14.svg",
+      "fit": "stretch",
+      "tint": "#FFFFFF",
+      "hidden": true
+    },
+    {
+      "type": "image",
+      "name": "status_level_15",
+      "parent_name": "status_level",
+      "x": 0,
+      "y": 0,
+      "w": 15,
+      "h": 10,
+      "image": "../images/coverage/battery_level_15.svg",
+      "fit": "stretch",
+      "tint": "#FFFFFF",
+      "hidden": true
+    },
+    {
+      "type": "image",
+      "name": "status_level_16",
+      "parent_name": "status_level",
+      "x": 0,
+      "y": 0,
+      "w": 16,
+      "h": 10,
+      "image": "../images/coverage/battery_level_16.svg",
+      "fit": "stretch",
+      "tint": "#FFFFFF",
+      "hidden": true
+    },
+    {
+      "type": "image",
+      "name": "status_dash",
+      "parent_name": "status_right",
+      "x": 428,
+      "y": 24,
+      "w": 5,
+      "h": 2,
+      "hidden": true,
+      "bind": "status_dash_visible",
+      "bind_target": "visible",
+      "image": "../images/coverage/status_dash.svg",
+      "fit": "stretch",
+      "tint": "#FFFFFF"
+    },
+    {
+      "type": "label",
+      "name": "status_power",
+      "parent_name": "status_right",
+      "x": 446,
+      "y": 17,
+      "icon": "mosaico_icon_power_16",
+      "fg_color": "#63DFA5",
+      "hidden": true
+    }
+  ]
+}

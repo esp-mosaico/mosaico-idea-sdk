@@ -1,0 +1,4 @@
+# Project-owned settings. Reusable hardware/performance defaults live in
+# sdkconfig.mosaico.defaults and are injected by cmake/mosaico_baseline.cmake.
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"

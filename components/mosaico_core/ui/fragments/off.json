@@ -1,0 +1,7 @@
+{
+ "fragment": "off",
+ "note": "S13 screen-off overlay (the LVGL UI's, the parity reference): a full black square, the top-most chrome, so it needs no runtime raise. Its fill fades natively: in over 150 ms, out over 120 ms.",
+ "objects": [
+  {"type": "rect", "name": "off", "x": 0, "y": 0, "w": 480, "h": 480, "bg_color": "#000000", "opacity": {"default": 0, "min": 0, "max": 255}, "hidden": true, "bind": "off_visible", "bind_target": "visible"}
+ ]
+}

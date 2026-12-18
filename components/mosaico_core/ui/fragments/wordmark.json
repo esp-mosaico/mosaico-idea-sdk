@@ -1,0 +1,18 @@
+{
+ "fragment": "wordmark",
+ "note": "Home placeholder page 0 (fragments/home.json): an LVGL label in mosaico_body_24, size content, aligned to the screen centre (LV_ALIGN_CENTER: 480 / 2 - w / 2): w = its kerned text width (139), x = 240 - 69 = 171, y = 240 - 14 = 226 with the 28 px line height. Static text, so the proxy bakes LVGL's kerning (P-, S-).",
+ "objects": [
+  {
+   "type": "label",
+   "name": "system_wordmark",
+   "parent_name": "home_page0",
+   "x": 171,
+   "y": 226,
+   "w": "content",
+   "font": "mosaico_body_24",
+   "fg_color": "#FFFFFF",
+   "text_align": "left",
+   "text": "ESP-Mosaico"
+  }
+ ]
+}

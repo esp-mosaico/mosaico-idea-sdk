@@ -1,0 +1,14 @@
+{
+ "fragment": "pill",
+ "note": "S7 wake-guard pill (the LVGL UI's, the parity reference): in the toast's slot, y 79; fill #0A0D12 at 235, radius 16, a 1 px accent border at 120, 15/8 px padding, the text in mosaico_body_24 in the accent. LVGL sizes it to its text, so each language is its own static pill: w = the kerned text width + 32 (zh 231 + 32 = 263, en 192 + 32 = 224), x = 240 - w / 2 (LV_ALIGN_TOP_MID), h = 28 + 16 + 2 = 46, the label at (16, 9) inside. The box fill fades natively; the border (a stroke GSP cannot fade at runtime) and the label switch.",
+ "objects": [
+  {"type": "container", "name": "pill_zh", "x": 109, "y": 79, "w": 263, "h": 46, "hidden": true, "bind": "pill_zh_visible", "bind_target": "visible"},
+  {"type": "rect", "name": "pill_zh_box", "parent_name": "pill_zh", "x": 0, "y": 0, "w": 263, "h": 46, "radius": 16, "bg_color": "#080C10", "opacity": {"default": 0, "min": 0, "max": 255}},
+  {"type": "rect", "name": "pill_zh_border", "parent_name": "pill_zh", "x": 0, "y": 0, "w": 263, "h": 46, "radius": 16, "border_color": {"theme": "accent"}, "border_width": 1, "opacity": 120, "hidden": true, "bind": "pill_zh_border_visible", "bind_target": "visible"},
+  {"type": "label", "name": "pill_zh_text", "parent_name": "pill_zh", "x": 16, "y": 9, "w": "content", "font": "mosaico_body_24", "fg_color": {"theme": "accent"}, "text_align": "left", "text": "防误触 · 边缘挂起 1s", "hidden": true},
+  {"type": "container", "name": "pill_en", "x": 128, "y": 79, "w": 224, "h": 46, "hidden": true, "bind": "pill_en_visible", "bind_target": "visible"},
+  {"type": "rect", "name": "pill_en_box", "parent_name": "pill_en", "x": 0, "y": 0, "w": 224, "h": 46, "radius": 16, "bg_color": "#080C10", "opacity": {"default": 0, "min": 0, "max": 255}},
+  {"type": "rect", "name": "pill_en_border", "parent_name": "pill_en", "x": 0, "y": 0, "w": 224, "h": 46, "radius": 16, "border_color": {"theme": "accent"}, "border_width": 1, "opacity": 120, "hidden": true, "bind": "pill_en_border_visible", "bind_target": "visible"},
+  {"type": "label", "name": "pill_en_text", "parent_name": "pill_en", "x": 16, "y": 9, "w": "content", "font": "mosaico_body_24", "fg_color": {"theme": "accent"}, "text_align": "left", "text": "Edges guarded 1s", "hidden": true}
+ ]
+}

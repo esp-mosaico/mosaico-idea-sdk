@@ -1,0 +1,12 @@
+status 0 0
+boot 0
+wait 80
+expect_setup 0
+setup 1 0
+setup 2 0
+setup 4 0
+status 2 0
+voice activation 123456
+wait 150
+expect_setup 0
+capture offline_product

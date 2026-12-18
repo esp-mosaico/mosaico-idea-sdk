@@ -1,0 +1,38 @@
+{
+ "format": 1,
+ "note": "Pinned ESP-GSP host tools. Espressif's esp-gsp-tools manager installs them and checks each archive's Ed25519 signature (key gsp-release): run `python -m gsp.manager install VERSION PRODUCT` in the ESP-IDF Python environment. tools/check_gsp_tools.py checks the installed binaries against these hashes.",
+ "manager": {
+  "package": "esp-gsp-tools",
+  "version": "0.1.1"
+ },
+ "tools": {
+  "gspc": {
+   "version": "0.7.0",
+   "manifest": "https://dl.espressif.com/AE/gsp/gspc/v0.7.0/manifest.json",
+   "hosts": {
+    "linux-x86_64": {
+     "archive": "gspc-0.7.0-linux-x86_64.tar.gz",
+     "binary_sha256": "8fb22f5783442ba1e77b23a15640f75daa440852416c7296508d52316271514b"
+    },
+    "macos-aarch64": {
+     "archive": "gspc-0.7.0-macos-universal2.tar.gz",
+     "binary_sha256": "43ff75e403ad85c044f3931074dbc8fd8a4bcf5603266fb87315bdf5d5f8de7d"
+    }
+   }
+  },
+  "sim": {
+   "version": "1.6.0",
+   "manifest": "https://dl.espressif.com/AE/gsp/sim/v1.6.0/manifest.json",
+   "hosts": {
+    "linux-x86_64": {
+     "archive": "sim-1.6.0-linux-x86_64.tar.gz",
+     "binary_sha256": "daab374969acea52045a3ec1c95076e4954020c16758ed759a8c5d70e1ae4f1b"
+    },
+    "macos-aarch64": {
+     "archive": "sim-1.6.0-macos-universal2.tar.gz",
+     "binary_sha256": "98e5e17fd08639e1a7d8cfc2d210c6e959f145fd87a78999d464ae4f863ad4bb"
+    }
+   }
+  }
+ }
+}

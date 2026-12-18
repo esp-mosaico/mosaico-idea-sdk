@@ -1,0 +1,57 @@
+# Offline boot and unsolicited binding events must leave product input free.
+status 0 0
+boot 0
+wait 80
+expect_setup 0
+capture offline_home
+setup 2 0
+status 2 0
+voice activation 123456
+wait 50
+expect_setup 0
+setup 2 1
+expect_setup 1
+capture activation_explicit
+setup 1 0
+setup 4 0
+setup_back
+voice activation 123456
+wait 300
+expect_setup 0
+setup 1 1
+wait 500
+expect_setup 1
+capture wifi_explicit
+setup 2 0
+down 130 124
+wait 70
+up 130 124
+wait 350
+capture wifi_password
+down 120 164
+wait 70
+up 120 164
+wait 350
+capture wifi_phone
+setup_back
+wait 400
+voice activation 123456
+expect_setup 0
+pairing 123456 1000
+expect_setup 1
+setup 1 0
+wait 1500
+expect_setup 0
+setup 4 1
+wait 300
+expect_setup 1
+capture help_explicit
+setup_back
+wait 400
+expect_setup 0
+status 2 0
+setup 2 1
+voice ready
+wait 300
+expect_setup 0
+capture home_ready

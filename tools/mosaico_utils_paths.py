@@ -1,0 +1,29 @@
+"""Single source of truth for third_party/esp-mosaico-utils layout paths."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+UTILS_REL = Path("third_party/esp-mosaico-utils")
+TOOLS_ROOT_REL = UTILS_REL / "mosaico-tools"
+TOOLS_PY_ROOT_REL = TOOLS_ROOT_REL / "tools"
+PRODUCT_CONTRACT_REL = TOOLS_ROOT_REL / "product_contract.json"
+RECOVERY_PARTITIONS_CSV_REL = TOOLS_ROOT_REL / "recovery/partitions.csv"
+RECOVERY_CONTRACT_INCLUDE_REL = TOOLS_ROOT_REL / "include"
+RECOVERY_CONTRACT_HEADER_REL = RECOVERY_CONTRACT_INCLUDE_REL / "mosaico_recovery_contract.h"
+RECOVERY_BOOT_COMPONENT_REL = TOOLS_ROOT_REL / "components/esp_mosaico_boot"
+RECOVERY_SHARED_COMPONENT_REL = TOOLS_ROOT_REL / "components/esp_mosaico_app_recovery"
+ESP_IRIS_COMPONENT_REL = UTILS_REL / "ESP-Iris/components/esp_iris"
+ESP_IRIS_TOOL_REL = ESP_IRIS_COMPONENT_REL / "tools/esp_iris.py"
+
+UTILS_ROOT = ROOT / UTILS_REL
+TOOLS_ROOT = ROOT / TOOLS_ROOT_REL
+TOOLS_PY_ROOT = ROOT / TOOLS_PY_ROOT_REL
+PRODUCT_CONTRACT = ROOT / PRODUCT_CONTRACT_REL
+RECOVERY_PARTITIONS_CSV = ROOT / RECOVERY_PARTITIONS_CSV_REL
+RECOVERY_CONTRACT_INCLUDE = ROOT / RECOVERY_CONTRACT_INCLUDE_REL
+RECOVERY_CONTRACT_HEADER = ROOT / RECOVERY_CONTRACT_HEADER_REL
+ESP_IRIS_COMPONENT = ROOT / ESP_IRIS_COMPONENT_REL
+ESP_IRIS_TOOL = ROOT / ESP_IRIS_TOOL_REL

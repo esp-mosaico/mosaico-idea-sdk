@@ -1,0 +1,11 @@
+# The shipping single-mode scene and its native render-thread tap callback.
+home
+wait 400
+capture product_home
+down 240 300
+wait 60
+up 240 300
+wait 300
+capture product_action
+wait 1800
+capture product_action_settled

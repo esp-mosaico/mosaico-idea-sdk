@@ -1,0 +1,347 @@
+{
+  "format": 1,
+  "note": "The native icon masks as one GSP icon font (GSP port, M3). Regenerate or check with icon_font.py proxy; see components/mosaico_fonts/FONT-SOURCE.md.",
+  "font": {
+    "name": "mosaico_icons",
+    "proxy": "mosaico_icons.ttf",
+    "proxySha256": "81edce2c482aa2845cfeb41292484654f62eb232deebe98cc00744dea89f52f1",
+    "generator": "components/mosaico_fonts/tools/icon_font.py via components/mosaico_fonts/tools/gsp_fonts.py proxy (fontTools 4.66.0, 64 units/px)",
+    "sizePx": 72,
+    "lineHeight": 72,
+    "iconManifest": "components/mosaico_core/assets/icons/manifest.json",
+    "masksSha256": "25b93110959b9a2273784042fb9d9a4ac861d37359e1dc83b85d394a0f42caf6",
+    "placement": "one label per icon: the image's box (x, y, width, height), text_align left, font_size sizePx, text the icon's codepoint"
+  },
+  "icons": {
+    "mosaico_icon_wifi_26": {
+      "codepoint": "U+E000",
+      "utf8": "ee8080",
+      "source": "components/mosaico_core/assets/icons/masks/mosaico_icon_wifi_26.pgm",
+      "width": 26,
+      "height": 26,
+      "stride": 28,
+      "sha256": "7627e9583e7bb61ec73849e5d143e6f3f98dc3f8e7afb465bd3e71c814628a1b",
+      "ink": [1, 4, 24, 19]
+    },
+    "mosaico_icon_wifi_off_26": {
+      "codepoint": "U+E001",
+      "utf8": "ee8081",
+      "source": "components/mosaico_core/assets/icons/masks/mosaico_icon_wifi_off_26.pgm",
+      "width": 26,
+      "height": 26,
+      "stride": 28,
+      "sha256": "093b5412299f53f5d23a93723d58e80112fe312043376b4892acaaf455551cf6",
+      "ink": [1, 1, 24, 24]
+    },
+    "mosaico_icon_wifi_28": {
+      "codepoint": "U+E002",
+      "utf8": "ee8082",
+      "source": "components/mosaico_core/assets/icons/masks/mosaico_icon_wifi_28.pgm",
+      "width": 28,
+      "height": 28,
+      "stride": 28,
+      "sha256": "46cf62b62f31bb41220a279ebbcdc3dcca0ce0010fb242442b4a6fec32d5669d",
+      "ink": [1, 4, 26, 21]
+    },
+    "mosaico_icon_wifi_off_28": {
+      "codepoint": "U+E003",
+      "utf8": "ee8083",
+      "source": "components/mosaico_core/assets/icons/masks/mosaico_icon_wifi_off_28.pgm",
+      "width": 28,
+      "height": 28,
+      "stride": 28,
+      "sha256": "788fa1aaad9f00cd0383b4db23be275f2d2631de0cd2ba3750524c9d484fee8e",
+      "ink": [1, 1, 26, 26]
+    },
+    "mosaico_icon_wifi_72": {
+      "codepoint": "U+E004",
+      "utf8": "ee8084",
+      "source": "components/mosaico_core/assets/icons/masks/mosaico_icon_wifi_72.pgm",
+      "width": 72,
+      "height": 72,
+      "stride": 72,
+      "sha256": "6bff8974ef38226c30ef0bd59d1bfffe2e9b4626c08409908ab1df45a4fa59f2",
+      "ink": [3, 12, 66, 51]
+    },
+    "mosaico_icon_wifi_off_72": {
+      "codepoint": "U+E005",
+      "utf8": "ee8085",
+      "source": "components/mosaico_core/assets/icons/masks/mosaico_icon_wifi_off_72.pgm",
+      "width": 72,
+      "height": 72,
+      "stride": 72,
+      "sha256": "062f95d9ff11c3372c31fb46d5248de8e1bc8765a05e1dd9a923a1327cceee55",
+      "ink": [3, 3, 66, 66]
+    },
+    "mosaico_icon_bot_26": {
+      "codepoint": "U+E006",
+      "utf8": "ee8086",
+      "source": "components/mosaico_core/assets/icons/masks/mosaico_icon_bot_26.pgm",
+      "width": 26,
+      "height": 26,
+      "stride": 28,
+      "sha256": "ea3bde2d80914b08c84a190dc14343737af8b0a170fc2e9815490d0191c39f96",
+      "ink": [1, 3, 24, 20]
+    },
+    "mosaico_icon_bot_off_26": {
+      "codepoint": "U+E007",
+      "utf8": "ee8087",
+      "source": "components/mosaico_core/assets/icons/masks/mosaico_icon_bot_off_26.pgm",
+      "width": 26,
+      "height": 26,
+      "stride": 28,
+      "sha256": "d1be83ac8c7ada47b8600bf6fce297d0a8cd3e4eb0c84061f09051940f9c0f22",
+      "ink": [1, 1, 24, 24]
+    },
+    "mosaico_icon_bot_28": {
+      "codepoint": "U+E008",
+      "utf8": "ee8088",
+      "source": "components/mosaico_core/assets/icons/masks/mosaico_icon_bot_28.pgm",
+      "width": 28,
+      "height": 28,
+      "stride": 28,
+      "sha256": "2732c8582e21854dea08b14ba38f42f1aa30f6bb88361898cbab66a87c48b649",
+      "ink": [1, 3, 26, 22]
+    },
+    "mosaico_icon_bot_off_28": {
+      "codepoint": "U+E009",
+      "utf8": "ee8089",
+      "source": "components/mosaico_core/assets/icons/masks/mosaico_icon_bot_off_28.pgm",
+      "width": 28,
+      "height": 28,
+      "stride": 28,
+      "sha256": "8abd6bc95954a6db68fc758324f365836e61138ce4352ec00b3616e705ebcd33",
+      "ink": [1, 1, 26, 26]
+    },
+    "mosaico_icon_bot_72": {
+      "codepoint": "U+E00A",
+      "utf8": "ee808a",
+      "source": "components/mosaico_core/assets/icons/masks/mosaico_icon_bot_72.pgm",
+      "width": 72,
+      "height": 72,
+      "stride": 72,
+      "sha256": "6e68a031d47d200fd6be660a033a507eb6570cade8bf7ff742570bffc2250d93",
+      "ink": [3, 9, 66, 54]
+    },
+    "mosaico_icon_bot_off_72": {
+      "codepoint": "U+E00B",
+      "utf8": "ee808b",
+      "source": "components/mosaico_core/assets/icons/masks/mosaico_icon_bot_off_72.pgm",
+      "width": 72,
+      "height": 72,
+      "stride": 72,
+      "sha256": "8d80530331fb26c140f68a6cd26d6f5f69c0ceca752143ff330ec099b8fcfea7",
+      "ink": [3, 3, 66, 66]
+    },
+    "mosaico_icon_battery_28": {
+      "codepoint": "U+E00C",
+      "utf8": "ee808c",
+      "source": "components/mosaico_core/assets/icons/masks/mosaico_icon_battery_28.pgm",
+      "width": 28,
+      "height": 28,
+      "stride": 28,
+      "sha256": "79df5e30f89959ca66adebe5aae5dc7d3c9f7e93d162ce6f1f153744dc0fe374",
+      "ink": [1, 6, 26, 16]
+    },
+    "mosaico_icon_battery_32": {
+      "codepoint": "U+E00D",
+      "utf8": "ee808d",
+      "source": "components/mosaico_core/assets/icons/masks/mosaico_icon_battery_32.pgm",
+      "width": 32,
+      "height": 32,
+      "stride": 32,
+      "sha256": "e9d94a165d8054a0dbce8cf2cf220d531d12ab4871287437ff5d990ac39b7e49",
+      "ink": [1, 7, 30, 18]
+    },
+    "mosaico_icon_power_16": {
+      "codepoint": "U+E00E",
+      "utf8": "ee808e",
+      "source": "components/mosaico_core/assets/icons/masks/mosaico_icon_power_16.pgm",
+      "width": 16,
+      "height": 16,
+      "stride": 16,
+      "sha256": "453fbde804818d88b30a03f0c4c45df307dc59bc5667eddf61a83dfc14779afa",
+      "ink": [3, 1, 10, 14]
+    },
+    "mosaico_icon_link_34": {
+      "codepoint": "U+E00F",
+      "utf8": "ee808f",
+      "source": "components/mosaico_core/assets/icons/masks/mosaico_icon_link_34.pgm",
+      "width": 34,
+      "height": 34,
+      "stride": 36,
+      "sha256": "dc8fbd09d8ccb6941de830e5b7ed86550fe58d1c149c235cbcf82606f9316ad1",
+      "ink": [1, 1, 32, 32]
+    },
+    "mosaico_icon_bell_34": {
+      "codepoint": "U+E010",
+      "utf8": "ee8090",
+      "source": "components/mosaico_core/assets/icons/masks/mosaico_icon_bell_34.pgm",
+      "width": 34,
+      "height": 34,
+      "stride": 36,
+      "sha256": "2e06cd779b0eef48403da2e5665ab64f5132070cc2ba01e6d96d9a15e5382ee3",
+      "ink": [3, 1, 28, 32]
+    },
+    "mosaico_icon_bell_off_34": {
+      "codepoint": "U+E011",
+      "utf8": "ee8091",
+      "source": "components/mosaico_core/assets/icons/masks/mosaico_icon_bell_off_34.pgm",
+      "width": 34,
+      "height": 34,
+      "stride": 36,
+      "sha256": "430b7f7bb27ba8a093132d4ebf0c56756b11afba2f04d58e2d198dca898d6106",
+      "ink": [1, 1, 32, 32]
+    },
+    "mosaico_icon_settings_34": {
+      "codepoint": "U+E012",
+      "utf8": "ee8092",
+      "source": "components/mosaico_core/assets/icons/masks/mosaico_icon_settings_34.pgm",
+      "width": 34,
+      "height": 34,
+      "stride": 36,
+      "sha256": "393b6ec2e79c14529905f136a08fd320a7f67cd083ca93af77e00b272bd84777",
+      "ink": [3, 1, 28, 32]
+    },
+    "mosaico_icon_volume_28": {
+      "codepoint": "U+E013",
+      "utf8": "ee8093",
+      "source": "components/mosaico_core/assets/icons/masks/mosaico_icon_volume_28.pgm",
+      "width": 28,
+      "height": 28,
+      "stride": 28,
+      "sha256": "61095a3b6fd110adc94c3cb9ff148ec80ca4c3f0c4e700bbd8e0dbbd96d1ba31",
+      "ink": [1, 3, 26, 22]
+    },
+    "mosaico_icon_volume_off_28": {
+      "codepoint": "U+E014",
+      "utf8": "ee8094",
+      "source": "components/mosaico_core/assets/icons/masks/mosaico_icon_volume_off_28.pgm",
+      "width": 28,
+      "height": 28,
+      "stride": 28,
+      "sha256": "a8390b7c3d974ae8ff923cc95fe4af9f9d221a21707250437a1dcdc66274eb3c",
+      "ink": [1, 3, 26, 22]
+    },
+    "mosaico_icon_sun_28": {
+      "codepoint": "U+E015",
+      "utf8": "ee8095",
+      "source": "components/mosaico_core/assets/icons/masks/mosaico_icon_sun_28.pgm",
+      "width": 28,
+      "height": 28,
+      "stride": 28,
+      "sha256": "5c90780b838cb710ac332a78c0ac4b9baa668fc149bfb06b36da3b83735de364",
+      "ink": [1, 1, 26, 26]
+    },
+    "mosaico_icon_up_60": {
+      "codepoint": "U+E016",
+      "utf8": "ee8096",
+      "source": "components/mosaico_core/assets/icons/masks/mosaico_icon_up_60.pgm",
+      "width": 60,
+      "height": 60,
+      "stride": 60,
+      "sha256": "0341d91a23faf2ae963297f17f119e140640225f012b91f72fd8283744d0dda9",
+      "ink": [13, 20, 34, 20]
+    },
+    "mosaico_icon_moon_28": {
+      "codepoint": "U+E017",
+      "utf8": "ee8097",
+      "source": "components/mosaico_core/assets/icons/masks/mosaico_icon_moon_28.pgm",
+      "width": 28,
+      "height": 28,
+      "stride": 28,
+      "sha256": "aa91e1e36682165d62060a32770bd5713ff12e0ff21c63722a7628b36808ca9b",
+      "ink": [2, 2, 24, 24]
+    },
+    "mosaico_icon_panels_28": {
+      "codepoint": "U+E018",
+      "utf8": "ee8098",
+      "source": "components/mosaico_core/assets/icons/masks/mosaico_icon_panels_28.pgm",
+      "width": 28,
+      "height": 28,
+      "stride": 28,
+      "sha256": "e9aca7ba62a02b61be50f0de15d15bc004e6cd29114491ce60bb5cb39f0e1ba5",
+      "ink": [2, 2, 24, 24]
+    },
+    "mosaico_icon_language_28": {
+      "codepoint": "U+E019",
+      "utf8": "ee8099",
+      "source": "components/mosaico_core/assets/icons/masks/mosaico_icon_language_28.pgm",
+      "width": 28,
+      "height": 28,
+      "stride": 28,
+      "sha256": "59cc9c0e36f17844a0cfd344ef349056bcf0843e7dde50580b01e5ad00bef127",
+      "ink": [1, 1, 26, 26]
+    },
+    "mosaico_icon_reset_28": {
+      "codepoint": "U+E01A",
+      "utf8": "ee809a",
+      "source": "components/mosaico_core/assets/icons/masks/mosaico_icon_reset_28.pgm",
+      "width": 28,
+      "height": 28,
+      "stride": 28,
+      "sha256": "245921c922fd1994d99562bdf3adcd4981e3d70fab46300cb5d7487ef2ac41c1",
+      "ink": [2, 2, 24, 24]
+    },
+    "mosaico_icon_vibrate_28": {
+      "codepoint": "U+E01B",
+      "utf8": "ee809b",
+      "source": "components/mosaico_core/assets/icons/masks/mosaico_icon_vibrate_28.pgm",
+      "width": 28,
+      "height": 28,
+      "stride": 28,
+      "sha256": "100d972fc54b69bddf19cd2b7d75978a0597f40a988e4c7bf3cfe9f557c98df0",
+      "ink": [1, 4, 26, 20]
+    },
+    "mosaico_icon_back_28": {
+      "codepoint": "U+E01C",
+      "utf8": "ee809c",
+      "source": "components/mosaico_core/assets/icons/masks/mosaico_icon_back_28.pgm",
+      "width": 28,
+      "height": 28,
+      "stride": 28,
+      "sha256": "797472a84801892316732b8458144bbff6882d6bdacba15e8a92e57dda49d132",
+      "ink": [9, 5, 10, 18]
+    },
+    "mosaico_icon_forward_22": {
+      "codepoint": "U+E01D",
+      "utf8": "ee809d",
+      "source": "components/mosaico_core/assets/icons/masks/mosaico_icon_forward_22.pgm",
+      "width": 22,
+      "height": 22,
+      "stride": 24,
+      "sha256": "a9ff6f57e98b8e6eba68f39fa66488202a3bf6d29f0565cd21b21868b5696d7b",
+      "ink": [7, 4, 8, 14]
+    },
+    "mosaico_icon_check_22": {
+      "codepoint": "U+E01E",
+      "utf8": "ee809e",
+      "source": "components/mosaico_core/assets/icons/masks/mosaico_icon_check_22.pgm",
+      "width": 22,
+      "height": 22,
+      "stride": 24,
+      "sha256": "1245a316c78f6e0623e916088207152893fdd9535b669062b9676236010f28e4",
+      "ink": [2, 4, 18, 13]
+    },
+    "mosaico_icon_expand_28": {
+      "codepoint": "U+E01F",
+      "utf8": "ee809f",
+      "source": "components/mosaico_core/assets/icons/masks/mosaico_icon_expand_28.pgm",
+      "width": 28,
+      "height": 28,
+      "stride": 28,
+      "sha256": "b5702cc398941847ff4d169562d5e1a2903b1485c695ad32de753376f361ca5c",
+      "ink": [2, 2, 24, 24]
+    },
+    "mosaico_icon_minimize_28": {
+      "codepoint": "U+E020",
+      "utf8": "ee80a0",
+      "source": "components/mosaico_core/assets/icons/masks/mosaico_icon_minimize_28.pgm",
+      "width": 28,
+      "height": 28,
+      "stride": 28,
+      "sha256": "e2605f1c4e2192189a316c04bb702c7d3f277c6c8d6bb0ff62b2a4246602b2f6",
+      "ink": [2, 2, 24, 24]
+    }
+  }
+}

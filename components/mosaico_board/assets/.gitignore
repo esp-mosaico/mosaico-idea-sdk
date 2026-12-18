@@ -1,0 +1,4 @@
+# Previews the prompt generators write next to the embedded .vop files.
+*.wav
+*.opus
+provisioning/review.html

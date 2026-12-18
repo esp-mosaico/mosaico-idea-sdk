@@ -1,0 +1,15 @@
+{
+ "fragment": "icon",
+ "note": "Home placeholder page 0 (fragments/home.json): an icon-font label where LVGL draws the 26 px Wi-Fi image: centred, x = (480 - 26) / 2, 12 px above the wordmark. The linker gives it the icon font, its codepoint and the image's box (FONT-SOURCE.md, placement rule).",
+ "objects": [
+  {
+   "type": "label",
+   "name": "system_icon",
+   "parent_name": "home_page0",
+   "x": 227,
+   "y": 188,
+   "icon": "mosaico_icon_wifi_26",
+   "fg_color": "#FFFFFF"
+  }
+ ]
+}

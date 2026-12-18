@@ -1,0 +1,7 @@
+version: "1.2.0"
+description: >-
+  High-speed single-precision/integer RGB565 anti-aliased 2D canvas rasterizer
+  with official 480x480 design tokens (mosaico_theme.h), LUT trig helpers, 4-px
+  aligned dirty tracking, inertial scroll & row reuse, fontless 2D widgets,
+  RGB565 blend/scale/affine xform/strip blitters, A4/RLE-A4/packed-A4 glyph
+  blits, and 8.8 fixed-point bilinear A8 scaling.

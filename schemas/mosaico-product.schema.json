@@ -1,0 +1,533 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://espressif.local/mosaico/schemas/mosaico-product-v1.json",
+  "title": "Mosaico IDEA SDK product manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "baseline",
+    "product",
+    "adapter",
+    "modes",
+    "content",
+    "resources",
+    "ui"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "baseline": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "compatibility",
+        "revision",
+        "scaffold_revision"
+      ],
+      "properties": {
+        "compatibility": {
+          "enum": [
+            ">=0.9.0"
+          ]
+        },
+        "revision": {
+          "const": 1
+        },
+        "scaffold_revision": {
+          "description": "Version of the baseline-owned product CMake, partition and dependency scaffold.",
+          "const": 5
+        }
+      }
+    },
+    "product": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "version",
+        "name"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/kebabId"
+        },
+        "version": {
+          "type": "string",
+          "pattern": "^(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)$"
+        },
+        "name": {
+          "$ref": "#/$defs/localizedText"
+        }
+      }
+    },
+    "adapter": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "abi_version",
+        "source",
+        "header",
+        "getter",
+        "descriptor_getter",
+        "capabilities"
+      ],
+      "properties": {
+        "abi_version": {
+          "const": 3
+        },
+        "source": {
+          "$ref": "#/$defs/relativeSourcePath"
+        },
+        "header": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/relativePath"
+            },
+            {
+              "pattern": "\\.(?:h|hh|hpp|hxx)$"
+            }
+          ]
+        },
+        "getter": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+        },
+        "descriptor_getter": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+        },
+        "board_config_getter": {
+          "description": "Optional immutable board-service configuration used by firmware and simulator.",
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+        },
+        "capabilities": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "events",
+              "tap",
+              "gesture",
+              "frame",
+              "voice",
+              "modal",
+              "scene",
+              "bounded_navigation"
+            ]
+          }
+        }
+      }
+    },
+    "build": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "firmware_sources",
+        "simulator_sources",
+        "include_dirs",
+        "private_requires"
+      ],
+      "properties": {
+        "common_sources": {
+          "description": "Portable sources compiled by both firmware and simulator.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/relativeSourcePath"
+          }
+        },
+        "firmware_sources": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/relativeSourcePath"
+          }
+        },
+        "simulator_sources": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/relativeSourcePath"
+          }
+        },
+        "include_dirs": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/relativePath"
+          }
+        },
+        "private_requires": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.+-]*$"
+          }
+        }
+      }
+    },
+    "modes": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 6,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "label",
+          "styles"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/$defs/kebabId"
+          },
+          "label": {
+            "$ref": "#/$defs/localizedText"
+          },
+          "styles": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 8,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "label"
+              ],
+              "properties": {
+                "id": {
+                  "$ref": "#/$defs/kebabId"
+                },
+                "label": {
+                  "$ref": "#/$defs/localizedText"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "chrome_strings": {
+      "description": "Copy ids rendered by baseline-owned chrome fonts rather than product fonts.",
+      "type": "array",
+      "maxItems": 1024,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 96,
+        "pattern": "^(?=.*[^ ])[^\\u0000-\\u001F\\u007F-\\u009F]+$"
+      }
+    },
+    "content": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "copy",
+        "layout",
+        "assets"
+      ],
+      "properties": {
+        "copy": {
+          "$ref": "#/$defs/relativePath"
+        },
+        "layout": {
+          "$ref": "#/$defs/relativePath"
+        },
+        "assets": {
+          "type": "array",
+          "maxItems": 256,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "path",
+              "type",
+              "storage"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/kebabId"
+              },
+              "path": {
+                "$ref": "#/$defs/relativePath"
+              },
+              "type": {
+                "enum": [
+                  "image",
+                  "animation",
+                  "audio",
+                  "font",
+                  "data"
+                ]
+              },
+              "storage": {
+                "description": "Intended runtime working location; every packaged source remains in the product_assets Flash partition.",
+                "enum": [
+                  "flash",
+                  "psram",
+                  "internal_ram"
+                ]
+              },
+              "working_bytes": {
+                "description": "Maximum simultaneous decoded/copied workspace for this asset; required for RAM storage.",
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "allOf": [
+              {
+                "if": {
+                  "properties": {
+                    "storage": {
+                      "enum": [
+                        "psram",
+                        "internal_ram"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "storage"
+                  ]
+                },
+                "then": {
+                  "required": [
+                    "working_bytes"
+                  ],
+                  "properties": {
+                    "working_bytes": {
+                      "minimum": 1
+                    }
+                  }
+                },
+                "else": {
+                  "properties": {
+                    "working_bytes": {
+                      "const": 0
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "tests": {
+      "description": "Optional deterministic host-test selection for this product.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "simulator"
+      ],
+      "properties": {
+        "simulator": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "runner",
+            "flow"
+          ],
+          "properties": {
+            "runner": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/relativePath"
+                },
+                {
+                  "pattern": "^tests/sim/.+\\.py$"
+                }
+              ]
+            },
+            "flow": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/relativePath"
+                },
+                {
+                  "pattern": "^tests/sim/.+\\.json$"
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    "resources": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "budgets",
+        "estimates"
+      ],
+      "properties": {
+        "budgets": {
+          "$ref": "#/$defs/resourceSet"
+        },
+        "estimates": {
+          "$ref": "#/$defs/resourceSet"
+        }
+      }
+    },
+    "fonts": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Font generation settings. Optional: a product that omits this block keeps the deprecated mosaico_ filename prefix.",
+      "properties": {
+        "symbolPrefix": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "description": "Prefix for generated font filenames, and therefore for the fonts' names in the glyph store (fonts/glyphs/<prefix>_<name>_<size>.mgf; lv_font_conv derives them from the filenames), so a new prefix is flipped in the same commit that regenerates the fonts. Defaults to 'mosaico'; that default is removed in 3.0.0."
+        }
+      }
+    },
+    "ui": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "gsp"
+      ],
+      "properties": {
+        "gsp": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "namespace",
+            "fragments",
+            "budgets"
+          ],
+          "properties": {
+            "namespace": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]*$",
+              "maxLength": 48
+            },
+            "fragments": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 6,
+              "uniqueItems": true,
+              "items": {
+                "$ref": "#/$defs/relativePath"
+              }
+            },
+            "budgets": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "font_bytes",
+                "tile_bytes"
+              ],
+              "properties": {
+                "font_bytes": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 16777216
+                },
+                "tile_bytes": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 16777216
+                }
+              }
+            },
+            "touch_target_profile": {
+              "type": "string",
+              "enum": [
+                "standard",
+                "large"
+              ],
+              "default": "standard"
+            },
+            "font_proxy_manifest": {
+              "$ref": "#/$defs/relativePath"
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "kebabId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+      "maxLength": 63
+    },
+    "localizedText": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "zh",
+        "en"
+      ],
+      "properties": {
+        "zh": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 96,
+          "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$"
+        },
+        "en": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 96,
+          "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$"
+        }
+      }
+    },
+    "relativePath": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.(?:/|$)).+$"
+    },
+    "relativeSourcePath": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/relativePath"
+        },
+        {
+          "pattern": "\\.(?:c|cc|cpp|cxx)$"
+        }
+      ]
+    },
+    "resourceSet": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "firmware_flash_bytes",
+        "internal_ram_bytes",
+        "psram_bytes",
+        "asset_flash_bytes"
+      ],
+      "properties": {
+        "firmware_flash_bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 14614528
+        },
+        "internal_ram_bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 341760
+        },
+        "psram_bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16777216
+        },
+        "asset_flash_bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 14614528
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,5 @@
+# The first smoke scenario for the framework GSP runtime.
+boot 1
+wait 600
+capture boot-home
+

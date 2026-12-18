@@ -1,0 +1,3 @@
+version: "0.3.0"
+description: "ESP-Claw runtime for ESP-Mosaico products built with MOSAICO_WITH_ESP_CLAW"
+license: "Apache-2.0"

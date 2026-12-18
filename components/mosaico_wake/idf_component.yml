@@ -1,0 +1,8 @@
+version: "3.1.0"
+description: Single-microphone ESP-SR AFE with playback reference and local WakeNet for Mosaico
+dependencies:
+  espressif/esp-sr: "2.4.6"
+  # ESP-SR's FFT, held at the version the AFE was qualified with: a new
+  # manifest anywhere would otherwise re-solve it to the latest.
+  espressif/dl_fft: "==0.7.0"
+  idf: ">=6.2"

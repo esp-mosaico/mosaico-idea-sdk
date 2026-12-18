@@ -1,0 +1,5 @@
+version: "1.0.0"
+description: >-
+  Global 42-city / 88-alias timezone catalog, newlib-safe POSIX TZ and DST
+  helpers, zero-allocation IP-geolocation JSON parser, and PSRAM-backed async
+  HTTPS auto-timezone / coarse-location worker for ESP-Mosaico products.

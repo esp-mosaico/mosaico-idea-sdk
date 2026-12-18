@@ -1,0 +1,106 @@
+{
+  "meta": {
+    "generatedBy": "components/mosaico_fonts/tools/generate_manifest.mjs",
+    "specVersion": "4.0.0-gsp-system",
+    "converter": "lv_font_conv@1.5.3",
+    "sourceSha256": {
+      "components/mosaico_fonts/source/mosaico-spec.json": "8919c549944bfd1b3df3266545ce0eae732693c075a84d8d8c23cb72ed83196f",
+      "components/mosaico_core/ui/fragments/activation.json": "985ca0adf4448955fcca19003bf949c5b06af87530da6ef4301019a4b3f9e6de",
+      "components/mosaico_core/ui/fragments/boot.json": "a029534b195084b2b7c58ada4612b11c8b0ffacc91489c7e0559cf2c4253caaf",
+      "components/mosaico_core/ui/fragments/charging.json": "3054230afeb70489b1338fc555c463e83594dd7294b0e4029cb136c531cce376",
+      "components/mosaico_core/ui/fragments/dots.json": "af68b88ed8b0b12094d068e00b94a390beb5beccb3642b86676c4e9bc1190b3d",
+      "components/mosaico_core/ui/fragments/guide.json": "5fc105089bed9860ef29123a07c79c012b627c179e4638868d862cd09dff1229",
+      "components/mosaico_core/ui/fragments/home.json": "ad9945dfa3ad90407c161444afe153bfda8d176e3f9ecd1565f687ce6442154f",
+      "components/mosaico_core/ui/fragments/homebar.json": "9022c3a921907f5db2342d93c42a1d2fa746c13f59b18a4b59594fb5be0ddca0",
+      "components/mosaico_core/ui/fragments/hud.json": "809f25f67f62f57eaca38761c8c1cf93ca7057123ff48d10d2a83e9818fd3fbc",
+      "components/mosaico_core/ui/fragments/icon.json": "b7ca69f4c10cd7ab39c99a281d213dcaac4dd1ef834644d881b5fd80a157bd8c",
+      "components/mosaico_core/ui/fragments/off.json": "14717ad1c7f8f2af61e086d71fe4ed3d9032046829419b1dbd94423d5f494be9",
+      "components/mosaico_core/ui/fragments/pairing.json": "64c09cbf413db1b34ae63b81b238a972ce58e4a210f3ab6e6c491a2d9945b35c",
+      "components/mosaico_core/ui/fragments/panel.json": "8c8c73709fe744902209a8f569f9103074c21c315266f9d8c1842bc9fc98f4e4",
+      "components/mosaico_core/ui/fragments/pill.json": "0c71f091554a0a122efc9e46726219727301287052e863b362622fad785da6c0",
+      "components/mosaico_core/ui/fragments/status.json": "3a0ee8b0c40f75a9295169e3eae52d52b0c4e3c8958bcce39dd5f799adfdda5d",
+      "components/mosaico_core/ui/fragments/toast.json": "186468319a7fb2b52cf05da8d51c4d2ed8841c65c30c2db7b64d87e0b802bb19",
+      "components/mosaico_core/ui/fragments/voice.json": "1d368d8962d4705e426f9da64b17655030a754cd27c7ab99212c01998a7fd06e",
+      "components/mosaico_core/ui/fragments/wordmark.json": "e014c676bc5bb9002bbeb181c13af31df0aae47224abd4995f25f71e12e4a335",
+      "components/mosaico_core/ui/system.scene.json": "6660333b13a5d20382d73dc38ce6e907d29f7590d1c345d5261c64dc67aeada5",
+      "examples/product_template/product.json": "4b029bb2c48037e0ed6207c0b339646b02f14d0670570a7d35e503c20f871abf",
+      "examples/product_template/content/copy.json": "eb08ac77c8f9a1ffd5e3c87efa365a3233d5362ea3981f43eb80961898fb3424"
+    },
+    "fontFile": "SourceHanSansSC-Normal.otf",
+    "fontSha256": "7e5b7e586262f5e187c3397935b3a0dfbe28e08a916be0f60ec7fee2b50abd6d"
+  },
+  "fullCharsetChars": 364,
+  "fullCharset": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~·×—…←↑→↓✓、《》「」一上下不与中为主了产亮仅从他以件位住体作使保信充先入关其内册再准出击分切别到制前功加务动助势区单占即厂双反取可台右号名后向听启和品器回在型备复失始存完定实容密对导将小尚就屏左已幕应底度开式引当录待心忆快忽态思恢息情感成或手打执扫技报拉择持挂按换捷掌接控提握播操效文新方无时智暂有服未机束杠松查样检模横次正步永沿法注浏消添清源滑点熄状独理用由电略登的盹看知码示离称稍立等管篝系线绑结络统继绪续缘网置考聆能自节行览触言认记设证识试话详语误说请调败账起跳转轻输边过返进连选通速部配重量钟键长闭防限除静面音页顶馈验默，",
+  "tiers": [
+    {
+      "name": "emphasis",
+      "sizePx": 20,
+      "linePx": 28,
+      "use": "system controls and setup emphasis",
+      "charsetChars": 364,
+      "charset": "@full",
+      "output": "fonts/mosaico_emphasis_20.c",
+      "command": "npx --yes lv_font_conv@1.5.3 --font fonts/SourceHanSansSC-Normal.otf --size 20 --bpp 4 --format lvgl --no-compress -o fonts/out/mosaico_emphasis_20.c --symbols <manifest charset>"
+    },
+    {
+      "name": "body",
+      "sizePx": 24,
+      "linePx": 29,
+      "use": "system body and conversation fallback",
+      "charsetChars": 364,
+      "charset": "@full",
+      "output": "fonts/mosaico_body_24.c",
+      "command": "npx --yes lv_font_conv@1.5.3 --font fonts/SourceHanSansSC-Normal.otf --size 24 --bpp 4 --format lvgl --no-compress -o fonts/out/mosaico_body_24.c --symbols <manifest charset>"
+    },
+    {
+      "name": "unitNumber",
+      "sizePx": 24,
+      "linePx": 29,
+      "use": "compact system units",
+      "charsetChars": 26,
+      "charset": "01234567890123456789.%+-:·",
+      "output": "fonts/mosaico_unitNumber_24.c",
+      "command": "npx --yes lv_font_conv@1.5.3 --font fonts/SourceHanSansSC-Normal.otf --size 24 --bpp 4 --format lvgl --no-compress -o fonts/out/mosaico_unitNumber_24.c --symbols <manifest charset>"
+    },
+    {
+      "name": "title",
+      "sizePx": 36,
+      "linePx": 43,
+      "use": "system titles",
+      "charsetChars": 364,
+      "charset": "@full",
+      "output": "fonts/mosaico_title_36.c",
+      "command": "npx --yes lv_font_conv@1.5.3 --font fonts/SourceHanSansSC-Normal.otf --size 36 --bpp 4 --format lvgl --no-compress -o fonts/out/mosaico_title_36.c --symbols <manifest charset>"
+    },
+    {
+      "name": "dataValue",
+      "sizePx": 64,
+      "linePx": 77,
+      "use": "system adjustment values",
+      "charsetChars": 25,
+      "charset": "01234567890123456789.%+-:",
+      "output": "fonts/mosaico_dataValue_64.c",
+      "command": "npx --yes lv_font_conv@1.5.3 --font fonts/SourceHanSansSC-Normal.otf --size 64 --bpp 4 --format lvgl --no-compress -o fonts/out/mosaico_dataValue_64.c --symbols <manifest charset>"
+    },
+    {
+      "name": "hudValue",
+      "sizePx": 104,
+      "linePx": 125,
+      "use": "system HUD values",
+      "charsetChars": 25,
+      "charset": "01234567890123456789.%+-:",
+      "output": "fonts/mosaico_hudValue_104.c",
+      "command": "npx --yes lv_font_conv@1.5.3 --font fonts/SourceHanSansSC-Normal.otf --size 104 --bpp 4 --format lvgl --no-compress -o fonts/out/mosaico_hudValue_104.c --symbols <manifest charset>"
+    },
+    {
+      "name": "wordmark",
+      "sizePx": 56,
+      "linePx": 68,
+      "use": "system boot wordmark",
+      "charsetChars": 26,
+      "charset": "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+      "output": "fonts/mosaico_wordmark_56.c",
+      "command": "npx --yes lv_font_conv@1.5.3 --font fonts/SourceHanSansSC-Normal.otf --size 56 --bpp 4 --format lvgl --no-compress -o fonts/out/mosaico_wordmark_56.c --symbols <manifest charset>"
+    }
+  ]
+}

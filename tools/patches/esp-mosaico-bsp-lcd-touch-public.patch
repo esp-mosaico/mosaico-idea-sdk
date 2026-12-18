@@ -1,0 +1,18 @@
+diff --git a/components/esp-mosaico-bsp/idf_component.yml b/components/esp-mosaico-bsp/idf_component.yml
+index 38f6987..e5111c4 100644
+--- a/components/esp-mosaico-bsp/idf_component.yml
++++ b/components/esp-mosaico-bsp/idf_component.yml
+@@ -26,6 +26,13 @@ dependencies:
+ 
+   espressif/esp_lcd_touch_cst9220: ^0.1
+ 
++  # SDK patch: bsp/display.h includes esp_lcd_touch.h, so its users need
++  # the component. Without the LVGL display (BSP_DISPLAY_LVGL_ENABLE=n) no
++  # other public dependency of the BSP provides it.
++  espressif/esp_lcd_touch:
++    version: "^1.2.0"
++    public: true
++
+   espressif/spi_nand_flash:
+     version: "==1.4.4"
+     override_path: ../espressif__spi_nand_flash

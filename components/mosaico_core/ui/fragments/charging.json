@@ -1,0 +1,13 @@
+{
+ "fragment": "charging",
+ "note": "The charging screen: screen-off shows it instead of the black overlay while the battery's trend says charging, for the few seconds before the panel goes dark (mosaico_rt_set_charging()). Top-level and input-blocking, like the off overlay.",
+ "objects": [
+  {"type": "layer", "name": "charging", "x": 0, "y": 0, "w": 480, "h": 480, "bg_color": "#000000", "hidden": true, "bind": "charging_visible", "bind_target": "visible", "block_scene_swipe": true},
+  {"type": "label", "parent_name": "charging", "name": "charging_title_zh", "x": 24, "y": 94, "w": 432, "font": "mosaico_conversation_24", "text_scope": "conversation", "fg_color": "#FFFFFF", "text_align": "center", "text": "正在充电", "hidden": true},
+  {"type": "label", "parent_name": "charging", "name": "charging_title_en", "x": 24, "y": 94, "w": 432, "font": "mosaico_title_36", "fg_color": "#FFFFFF", "text_align": "center", "text": "Charging", "hidden": true},
+  {"type": "label", "parent_name": "charging", "name": "charging_percent", "x": 24, "y": 156, "w": 432, "font": "mosaico_dataValue_64", "fg_color": "#FFC700", "text_align": "center", "text": "--", "bind": "charging_percent", "bind_target": "text"},
+  {"type": "progress", "parent_name": "charging", "name": "charging_level", "x": 60, "y": 270, "w": 360, "h": 18, "radius": 9, "min": 0, "max": 100, "value": 0, "fg_color": "#FFC700", "bg_color": "#393C39", "bind": "charging_level", "bind_target": "value"},
+  {"type": "label", "parent_name": "charging", "name": "charging_hint_zh", "x": 24, "y": 324, "w": 432, "font": "mosaico_conversation_24", "text_scope": "conversation", "fg_color": "#ADB6C6", "text_align": "center", "text": "电源已接通", "hidden": true},
+  {"type": "label", "parent_name": "charging", "name": "charging_hint_en", "x": 24, "y": 324, "w": 432, "font": "mosaico_body_24", "fg_color": "#ADB6C6", "text_align": "center", "text": "Power connected", "hidden": true}
+ ]
+}

@@ -1,0 +1,11 @@
+# The product descriptor's callbacks run over the compiled Home page flow.
+home
+product_event
+wait 100
+down 240 240
+wait 60
+up 240 240
+wait 100
+capture product_toast
+wait 1800
+capture product_after_toast

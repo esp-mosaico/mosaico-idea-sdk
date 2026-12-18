@@ -1,0 +1,43 @@
+menu "Mosaico ESP-Iris integration"
+
+config MOSAICO_IRIS_AUTO_ACCEPT
+    bool "Automatically accept a pending OTA image"
+    default y
+    help
+        Mark a pending normal image healthy after the configured delay. Turn
+        this off in the explicit rollback diagnostic to exercise fallback to
+        the retained esp-mosaico-utils Recovery. A single OTA slot cannot
+        restore prior app bytes.
+
+config MOSAICO_IRIS_ACCEPT_DEADLINE_S
+    int "Roll back a new image not accepted within (seconds)"
+    range 0 600
+    default 90
+    help
+        A new image still pending verification this long after boot is
+        marked invalid and the board restarts; the bootloader then falls
+        back to the Recovery, which can install again. This covers every
+        start-up that never reaches acceptance - a failed
+        mosaico_board_start_ex(), an early return in app_main, a stall -
+        which would otherwise leave the new image running without its
+        ESP-Iris link. Twice ESP-Iris's health timeout leaves room for a
+        slow start. 0 turns it off.
+
+config MOSAICO_IRIS_ACCEPT_DELAY_MS
+    int "Automatic acceptance delay (milliseconds)"
+    range 1000 30000
+    default 3000
+    depends on MOSAICO_IRIS_AUTO_ACCEPT
+
+config MOSAICO_IRIS_DEV_PUSH_VERIFY
+    bool "Check every panel push against the screen mirror"
+    default n
+    help
+        Development-only verify build of the GSP display path. A wrapper of
+        esp_lcd_panel_draw_bitmap() compares every full-frame push, bytes
+        swapped back, with the screen mirror of every partition GSP submitted
+        - the single-buffer composition - and logs PUSH_VERIFY counters every
+        5 s. It reads two 460 KB frames per push, so frame rates measured with
+        it are not representative. Keep it disabled in product builds.
+
+endmenu

@@ -1,0 +1,17 @@
+# ESP-Mosaico retained-test layout mosaico-retained-test-2m-v2.
+# The first five rows are owned by esp-mosaico-utils Recovery and must stay
+# byte-for-byte identical to its firmware/vibe-mode/partitions.csv.
+# Name,         Type, SubType, Offset,   Size,     Flags
+otadata,        data, ota,     0x9000,   0x2000,
+phy_init,       data, phy,     0xb000,   0x1000,
+sysmeta,        data, nvs,     0xc000,   0x14000,
+vibe_mode,      app,  test,    0x20000,  0x1c0000,
+coredump,       data, coredump,0x1e0000, 0x20000,
+# Application region (0x200000..end of flash), installed by iris system-update.
+# `model` holds one WakeNet model (384 KiB; today 291,042 B) and `font` the
+# conversation font's GSP catalog, which needs 3.72 MB (decision O13).
+nvs,            data, nvs,     0x200000, 0x10000,
+main_app,       app,  ota_0,   0x210000, 0x700000,
+model,          data, spiffs,  0x910000, 0x60000,
+font,           data, 0x40,    0x970000, 0x3a0000,
+product_assets, data, spiffs,  0xd10000, 0x2f0000,

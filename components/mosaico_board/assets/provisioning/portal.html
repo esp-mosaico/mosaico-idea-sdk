@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang='zh-CN'>
+<head>
+<meta charset='utf-8'>
+<meta name='viewport' content='width=device-width,initial-scale=1,viewport-fit=cover'>
+<meta name='color-scheme' content='dark'>
+<meta name='referrer' content='no-referrer'>
+<title>Mosaico 设置</title>
+<style>
+:root{color-scheme:dark;--bg:#090909;--panel:#151515;--raised:#1f1f1f;--line:#343434;--text:#f5f2ec;--muted:#b5b1aa;--dim:#a29e98;--accent:#ff7a32;--green:#83e3c4;--red:#ff9b94}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html{min-height:100%;background:var(--bg)}
+body{margin:0;color:var(--text);font-family:'Avenir Next','PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif;-webkit-font-smoothing:antialiased}
+button,input{font:inherit}
+button{touch-action:manipulation}
+.shell{width:min(100%,480px);margin:0 auto;padding:calc(28px + env(safe-area-inset-top)) 24px calc(32px + env(safe-area-inset-bottom))}
+.mast{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:32px}
+.brand{display:flex;align-items:center;gap:10px}
+.mark{position:relative;width:30px;height:30px;flex:none;background:linear-gradient(var(--text),var(--text)) 0 0/13px 13px no-repeat,linear-gradient(var(--accent),var(--accent)) 17px 0/13px 13px no-repeat,linear-gradient(#343434,#343434) 0 17px/13px 13px no-repeat;border-radius:3px}
+.mark:after{content:'';position:absolute;right:0;bottom:0;width:13px;height:13px;background:var(--accent);border-radius:3px}
+.wordmark strong{display:block;font-size:20px;letter-spacing:-.04em;font-weight:750}
+.wordmark span{display:none}
+.secure{display:flex;align-items:center;gap:7px;color:var(--muted);font-size:12px;white-space:nowrap}
+.secure:before{content:'';width:6px;height:6px;border-radius:50%;background:var(--green)}
+.step-num{display:grid;width:28px;height:28px;place-items:center;flex:none;border:1px solid var(--line);border-radius:50%;font-size:12px;font-variant-numeric:tabular-nums}
+.intro{margin-bottom:26px}
+.eyebrow{margin:0 0 10px;color:var(--accent);font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase}
+h1{max-width:400px;margin:0;font-size:32px;line-height:1.28;font-weight:650;letter-spacing:-.04em;white-space:pre-line;text-wrap:balance}
+.lede{margin:12px 0 0;color:var(--muted);font-size:14px;line-height:1.7}
+.card{border:1px solid var(--line);border-radius:24px;background:var(--panel)}
+.section,.ai-panel{padding:24px}
+.field+.field{margin-top:24px}
+.field-row{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:5px 12px;margin-bottom:10px}
+label{font-size:15px;font-weight:650}
+.optional{color:var(--dim);font-size:12px}
+input{width:100%;height:56px;padding:0 15px;border:1px solid #494744;border-radius:12px;outline:0;background:#0b0b0b;color:var(--text);font-size:16px;caret-color:var(--accent)}
+input::placeholder{color:var(--dim)}
+input:focus{border-color:var(--accent);outline:3px solid #ff7a3226}
+.input-wrap,.ssid-control{position:relative}
+.input-wrap input,.ssid-control input{padding-right:64px}
+.toggle,.ssid-toggle{position:absolute;right:5px;top:6px;min-width:48px;height:44px;padding:0 10px;border:0;border-radius:8px;background:var(--raised);color:var(--text);font-size:13px;cursor:pointer}
+.ssid-toggle:after{content:'';display:block;width:8px;height:8px;margin:0 auto 4px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg)}
+.ssid-toggle[aria-expanded='true']:after{transform:translateY(4px) rotate(225deg)}
+.ssid-menu{margin-top:10px;padding:8px;border:1px solid var(--line);border-radius:14px;background:#0b0b0b}
+.ssid-menu-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 4px 8px}
+.ssid-menu-title{margin:0;color:var(--muted);font-size:12px}
+.refresh{display:flex;align-items:center;justify-content:center;gap:6px;min-height:44px;min-width:64px;padding:8px;border:0;border-radius:8px;background:var(--raised);color:var(--text);font-size:13px;cursor:pointer}
+.glyph{font-size:20px;line-height:1}
+.refresh[aria-busy='true'] .glyph{animation:spin 1s linear infinite}
+.scan-state{margin:0;padding:20px 10px;color:var(--muted);font-size:13px;line-height:1.6;text-align:center}
+.networks{display:grid;gap:4px;max-height:228px;overflow:auto;overscroll-behavior:contain}
+.network{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;width:100%;min-height:62px;padding:10px;border:1px solid transparent;border-radius:8px;background:transparent;color:var(--text);text-align:left;cursor:pointer}
+.network:hover,.network[aria-selected='true']{border-color:var(--accent);background:#ff7a3210}
+.network-name{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px;font-weight:600}
+.network-meta{display:block;margin-top:4px;color:var(--dim);font-size:12px}
+.signal{display:flex;align-items:flex-end;gap:3px;height:18px;margin-left:12px}
+.signal i{display:block;width:3px;border-radius:1px;background:var(--line)}
+.signal i:nth-child(1){height:5px}.signal i:nth-child(2){height:9px}.signal i:nth-child(3){height:13px}.signal i:nth-child(4){height:17px}
+.signal.s1 i:nth-child(1),.signal.s2 i:nth-child(-n+2),.signal.s3 i:nth-child(-n+3),.signal.s4 i{background:var(--muted)}
+.error{margin:12px 0;color:var(--red);font-size:13px;line-height:1.6}
+.error:empty{margin:0;height:24px}
+.primary,.secondary{display:flex;align-items:center;justify-content:center;gap:12px;width:100%;min-height:56px;padding:13px 16px;border:1px solid transparent;border-radius:12px;font-size:16px;font-weight:700;line-height:1.4;text-align:center;cursor:pointer}
+.primary{background:var(--accent);color:#201006}
+.primary:hover{background:#ff914f}.primary:active,.secondary:active{transform:scale(.985)}
+button:disabled{opacity:.55;cursor:wait}
+.secondary{margin-top:14px;border-color:var(--line);background:var(--raised);color:var(--text);font-size:14px}
+.text-button{width:100%;min-height:48px;margin-top:6px;padding:10px;border:0;border-radius:12px;background:transparent;color:var(--muted);font-size:14px;cursor:pointer}
+.text-button:hover{background:var(--raised);color:var(--text)}
+.privacy{margin:16px 0 0;color:var(--dim);font-size:12px;line-height:1.6;text-align:center}
+.setup-help{margin-top:20px;color:var(--muted);font-size:13px;line-height:1.7}
+summary{min-height:48px;display:flex;align-items:center;justify-content:space-between;gap:12px;cursor:pointer;list-style:none;font-size:14px;font-weight:600;color:var(--text)}
+summary::-webkit-details-marker{display:none}
+summary:after{content:'+';font-size:22px;font-weight:400;color:var(--muted)}
+details[open]>summary:after{content:'−'}
+.setup-help p{margin:6px 0 0}
+.boot{padding:32px 24px;text-align:center}
+.spinner{width:44px;height:44px;margin:8px auto 24px;border:3px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:spin 1s linear infinite}
+.boot h2,.ai-copy h2{margin:0;font-size:26px;line-height:1.35;font-weight:650;letter-spacing:-.03em;text-wrap:balance}
+.boot p,.ai-copy>p:not(.eyebrow){margin:12px 0 0;color:var(--muted);font-size:14px;line-height:1.7;overflow-wrap:anywhere}
+.actions{margin-top:24px}
+.sr-only{position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media(max-width:360px){.shell{padding-left:16px;padding-right:16px}.section,.ai-panel{padding:18px}.progress{gap:10px}h1{font-size:29px}.secure{font-size:11px}}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main class='shell'>
+<header class='mast'>
+<div class='brand'><span class='mark' aria-hidden='true'></span><span class='wordmark'><strong data-i18n='brandName'>Mosaico</strong><span>Local setup</span></span></div>
+<span class='secure' data-i18n='secure'>本地安全设置</span>
+</header>
+<section class='intro' id='intro' aria-live='polite'>
+<p class='eyebrow' id='hero-kicker'>Device setup</p>
+<h1 id='hero-title'>正在读取设备状态</h1>
+<p class='lede' id='hero-lede'>请保持手机与 Mosaico 热点连接。</p>
+</section>
+<div class='card' id='boot-stage'>
+<section class='boot' role='status'><div class='spinner' aria-hidden='true'></div><h2 id='startup-title' data-i18n='reading'>正在检查</h2><p id='startup-detail' data-i18n='readingDetail'>正在读取网络状态…</p><button class='secondary' id='startup-retry' type='button' data-i18n='retryStatus' hidden>重新读取设备</button></section>
+</div>
+<div class='card' id='wifi-stage' hidden>
+<section class='section'>
+<form id='wifi-form' method='post' action='/configure' novalidate>
+<div class='field'>
+<div class='field-row'><label for='ssid' data-i18n='ssidLabel'>Wi-Fi 名称</label><span class='optional' data-i18n='ssidOptional'>可手工输入隐藏网络</span></div>
+<div class='ssid-combobox' id='ssid-combobox'>
+<div class='ssid-control'><input id='ssid' aria-describedby='form-error' name='ssid' type='text' maxlength='32' required autocomplete='off' autocapitalize='none' spellcheck='false' role='combobox' aria-autocomplete='none' aria-haspopup='listbox' aria-expanded='false' aria-controls='networks' placeholder='选择或输入 Wi-Fi 名称' data-i18n-placeholder='ssidPlaceholder'>
+<button class='ssid-toggle' id='ssid-toggle' type='button' aria-controls='ssid-menu' aria-expanded='false' aria-label='选择附近的 Wi-Fi' data-i18n-aria='networkPicker'></button></div>
+<div class='ssid-menu' id='ssid-menu' hidden>
+<div class='ssid-menu-head'><p class='ssid-menu-title' data-i18n='nearby'>附近的网络</p><button class='refresh' id='refresh' type='button' aria-busy='false'><span class='glyph' aria-hidden='true'>↻</span><span data-i18n='refresh'>刷新</span></button></div>
+<p class='scan-state' id='scan-state' role='status'>正在扫描附近的 Wi-Fi…</p>
+<div class='networks' id='networks' role='listbox' aria-label='附近的 Wi-Fi' data-i18n-aria='networkList' hidden></div>
+</div>
+</div>
+</div>
+<div class='field'>
+<div class='field-row'><label for='password' data-i18n='passwordLabel'>Wi-Fi 密码</label><span class='optional' data-i18n='passwordOptional'>开放网络可留空</span></div>
+<div class='input-wrap'><input id='password' aria-describedby='form-error' name='password' type='password' maxlength='64' autocomplete='new-password' placeholder='至少 8 位密码' data-i18n-placeholder='passwordPlaceholder'>
+<button class='toggle' id='toggle-password' type='button' aria-controls='password' aria-pressed='false' data-i18n='show'>显示</button></div>
+</div>
+<p class='error' id='form-error' role='alert' aria-live='assertive'></p>
+<button class='primary' id='submit' type='submit'><span data-i18n='connect'>连接 Mosaico</span><span aria-hidden='true'>→</span></button>
+<p class='privacy' data-i18n='privacy'>凭据只会发送给当前这台 Mosaico，不会上传到其他网页。</p>
+</form>
+</section>
+</div>
+<div class="card" id="result" hidden>
+<section class="section" aria-live="polite">
+<h2 id="status-title"></h2><p id="status-detail"></p>
+<button id="wifi-retry" type="button" class="primary" data-i18n="backEdit" hidden>返回修改 Wi-Fi</button>
+</section></div>
+<details class='setup-help' id='setup-help'>
+<summary data-i18n='helpTitle'>连接时需要注意什么？</summary>
+<p data-i18n='helpDetail'>设置期间，请保持手机连接 Mosaico 热点。找不到网络时可刷新列表，或直接输入 Wi-Fi 名称。</p>
+</details>
+<p class='sr-only' id='announcement' aria-live='assertive'></p>
+</main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const lang=String(navigator.language||navigator.userLanguage||'en').toLowerCase().startsWith('zh')?'zh':'en';
+const copy={
+  zh:{
+    pageTitle:'Mosaico 设置',
+    secure:'本地设置',
+    reading:'正在检查',
+    readingDetail:'正在读取网络状态…',
+    wifiKicker:'欢迎使用 MOSAICO',
+    wifiTitle:'连接网络，\n从这里开始。',
+    wifiLede:'选择家中或办公室的 Wi-Fi，让设备保持在线。',
+    nearby:'附近的网络',
+    refresh:'刷新',
+    networkList:'附近的 Wi-Fi',
+    scanning:'正在扫描附近的 Wi-Fi…',
+    scanEmpty:'未发现可用网络，请刷新或手工输入 Wi-Fi 名称。',
+    scanError:'扫描暂时不可用，请刷新或手工输入 Wi-Fi 名称。',
+    ssidLabel:'Wi-Fi 名称',
+    ssidOptional:'支持手动输入',
+    ssidPlaceholder:'选择或输入 Wi-Fi 名称',
+    passwordLabel:'Wi-Fi 密码',
+    passwordOptional:'开放网络可留空',
+    passwordPlaceholder:'至少 8 位密码',
+    openPassword:'开放网络无需密码',
+    show:'显示',
+    hide:'隐藏',
+    connect:'连接 Wi-Fi',
+    privacy:'Wi-Fi 名称与密码仅发送给当前设备。',
+    openNetwork:'开放网络',
+    securedNetwork:'需要密码',
+    ssidRequired:'请输入或选择 Wi-Fi 名称。',
+    ssidTooLong:'Wi-Fi 名称不能超过 32 字节。',
+    passwordInvalid:'密码应为 8–63 字节，或 64 位十六进制密钥。',
+    networkKicker:'Network setup',
+    networkConnecting:'正在连接 Wi-Fi',
+    networkConnectingDetail:'正在验证网络，请保持手机与 Mosaico 热点连接。',
+    networkConfirming:'正在确认连接',
+    networkConfirmingDetail:'网络响应暂时中断，Mosaico 仍在确认配网结果。',
+    networkSlow:'仍在连接',
+    networkSlowDetail:'暂时无法读取状态，Mosaico 仍在尝试连接。',
+    networkFailed:'Wi-Fi 连接失败',
+    networkFailedFallback:'请检查 Wi-Fi 名称和密码后重试。',
+    networkTimeout:'连接超时',
+    networkTimeoutDetail:'Mosaico 未能在 60 秒内连上网络，请检查名称、密码和路由器状态。',
+    backEdit:'返回修改 Wi-Fi',
+    done:'Wi-Fi 已连接并保存',
+    doneDetail:'可以关闭此页面，返回设备继续使用。',
+    brandName:'Mosaico',
+    networkPicker:'选择附近的 Wi-Fi',
+    helpTitle:'连接时需要注意什么？',
+    helpDetail:'设置期间，请保持手机连接 Mosaico 热点。找不到网络时可刷新列表，或直接输入 Wi-Fi 名称。',
+    startupFailed:'暂时无法读取设备',
+    startupDetail:'请确认手机仍连接 Mosaico 热点，然后重试。',
+    retryStatus:'重新读取设备'
+  },
+  en:{
+    pageTitle:'Mosaico Setup',
+    secure:'Local setup',
+    reading:'Checking device',
+    readingDetail:'Reading Wi-Fi status…',
+    wifiKicker:'WELCOME TO MOSAICO',
+    wifiTitle:'Bring Mosaico\nonline.',
+    wifiLede:'Choose your home or office Wi-Fi to bring your device online.',
+    nearby:'Nearby networks',
+    refresh:'Refresh',
+    networkList:'Nearby Wi-Fi networks',
+    scanning:'Scanning for nearby Wi-Fi…',
+    scanEmpty:'No networks found. Refresh or enter a Wi-Fi name manually.',
+    scanError:'Scanning is temporarily unavailable. Refresh or enter a Wi-Fi name manually.',
+    ssidLabel:'Wi-Fi name',
+    ssidOptional:'Or enter manually',
+    ssidPlaceholder:'Choose or enter Wi-Fi',
+    passwordLabel:'Wi-Fi password',
+    passwordOptional:'Leave blank for an open network',
+    passwordPlaceholder:'At least 8 characters',
+    openPassword:'No password required',
+    show:'Show',
+    hide:'Hide',
+    connect:'Connect to Wi-Fi',
+    privacy:'Your Wi-Fi details are sent only to this device.',
+    openNetwork:'Open network',
+    securedNetwork:'Password required',
+    ssidRequired:'Enter or select a Wi-Fi name.',
+    ssidTooLong:'The Wi-Fi name cannot exceed 32 bytes.',
+    passwordInvalid:'Use 8–63 bytes, or a 64-digit hexadecimal key.',
+    networkKicker:'Network setup',
+    networkConnecting:'Connecting to Wi-Fi',
+    networkConnectingDetail:'Verifying the network. Keep your phone connected to the Mosaico hotspot.',
+    networkConfirming:'Confirming connection',
+    networkConfirmingDetail:'The response paused, but Mosaico is still checking the Wi-Fi connection.',
+    networkSlow:'Still connecting',
+    networkSlowDetail:'Status is temporarily unavailable. Mosaico is still trying to connect.',
+    networkFailed:'Wi-Fi connection failed',
+    networkFailedFallback:'Check the Wi-Fi name and password, then try again.',
+    networkTimeout:'Connection timed out',
+    networkTimeoutDetail:'Mosaico did not connect within 60 seconds. Check the name, password, and router status.',
+    backEdit:'Edit Wi-Fi details',
+    done:'Wi-Fi connected and saved',
+    doneDetail:'Close this page and return to your device.',
+    brandName:'Mosaico',
+    networkPicker:'Choose a nearby Wi-Fi network',
+    helpTitle:'Need help connecting?',
+    helpDetail:'Stay connected to the Mosaico hotspot during setup. If your network is missing, refresh the list or enter its name manually.',
+    startupFailed:'Cannot reach Mosaico',
+    startupDetail:'Check that your phone is connected to the Mosaico hotspot, then try again.',
+    retryStatus:'Try again'
+  }
+};
+const t=copy[lang];document.documentElement.lang=lang==='zh'?'zh-CN':'en';document.title=t.pageTitle;
+document.querySelectorAll('[data-i18n]').forEach(node=>{const value=t[node.dataset.i18n];if(value)node.textContent=value});
+document.querySelectorAll('[data-i18n-placeholder]').forEach(node=>{const value=t[node.dataset.i18nPlaceholder];if(value)node.placeholder=value});
+document.querySelectorAll('[data-i18n-aria]').forEach(node=>{const value=t[node.dataset.i18nAria];if(value)node.setAttribute('aria-label',value)});
+const bootStage=$('boot-stage'),wifiStage=$('wifi-stage'),result=$('result'),intro=$('intro');
+const heroKicker=$('hero-kicker'),heroTitle=$('hero-title'),heroLede=$('hero-lede');
+const scanState=$('scan-state'),networks=$('networks'),refresh=$('refresh');
+const form=$('wifi-form'),ssidInput=$('ssid'),passwordInput=$('password'),formError=$('form-error'),submit=$('submit');
+const ssidCombobox=$('ssid-combobox'),ssidMenu=$('ssid-menu'),ssidToggle=$('ssid-toggle');
+heroKicker.textContent='Device setup';heroTitle.textContent=t.reading;heroLede.textContent=t.readingDetail;
+let selectedButton=null,scanBusy=false,scanGeneration=null,scanItems=[],scanHasResult=false,scanStarted=false;
+let initialFailures=0;
+let pollTimer=0,wifiPollStarted=0,pollFailures=0;
+function fetchLocal(url,options={}){const request=Object.assign({credentials:'omit',cache:'no-store'},options);let controller=null,timer=0;if(typeof AbortController==='function'&&!request.signal){controller=new AbortController();request.signal=controller.signal}const pending=fetch(url,request);const timeout=new Promise((resolve,reject)=>{timer=setTimeout(()=>{if(controller)controller.abort();reject(new Error('request timeout'))},3500)});return Promise.race([pending,timeout]).then(value=>{clearTimeout(timer);return value},error=>{clearTimeout(timer);throw error})}
+const firstDefined=(...values)=>values.find(value=>value!==undefined&&value!==null);
+const delay=milliseconds=>new Promise(resolve=>setTimeout(resolve,milliseconds));
+function showWifiStage(){
+  $('setup-help').hidden=false;bootStage.hidden=result.hidden=true;
+  wifiStage.hidden=intro.hidden=false;heroKicker.textContent=t.wifiKicker;
+  heroTitle.textContent=t.wifiTitle;heroLede.textContent=t.wifiLede;
+  if(!scanStarted){scanStarted=true;scan()}
+}
+function report(title,detail,retry=false){
+  $('setup-help').hidden=bootStage.hidden=wifiStage.hidden=intro.hidden=true;
+  result.hidden=false;$('status-title').textContent=title;$('status-detail').textContent=detail;
+  $('wifi-retry').hidden=!retry;
+}
+function showNetworkConnecting(confirming){
+  report(confirming?t.networkConfirming:t.networkConnecting,confirming?t.networkConfirmingDetail:t.networkConnectingDetail)
+}
+function openNetworkMenu(){ssidMenu.hidden=false;ssidInput.setAttribute('aria-expanded','true');ssidToggle.setAttribute('aria-expanded','true')}
+function closeNetworkMenu(focusInput=false){ssidMenu.hidden=true;ssidInput.setAttribute('aria-expanded','false');ssidToggle.setAttribute('aria-expanded','false');if(focusInput)ssidInput.focus()}
+function setScanState(message){scanState.textContent=message;scanState.hidden=false;networks.hidden=true}
+function foldAsciiSsid(value){return value.replace(/[A-Z]/g,character=>String.fromCharCode(character.charCodeAt(0)+32))}
+function compareSsids(a,b){const left=foldAsciiSsid(a.ssid),right=foldAsciiSsid(b.ssid);if(left<right)return-1;if(left>right)return 1;if(a.ssid<b.ssid)return-1;if(a.ssid>b.ssid)return 1;return 0}
+function normalizeAps(data){const raw=Array.isArray(data)?data:(data&&(data.aps||data.networks||data.results))||[];const best=new Map();raw.forEach(ap=>{const name=typeof ap==='string'?ap:ap&&ap.ssid;if(typeof name!=='string'||!name.trim())return;const rssi=Number(ap&&ap.rssi);const item={ssid:name,rssi:Number.isFinite(rssi)?rssi:-100,auth:ap&&firstDefined(ap.authmode,ap.auth,ap.security),open:!!(ap&&((ap.open===true)||(ap.secure===false)))};const previous=best.get(name);if(!previous||item.rssi>previous.rssi)best.set(name,item)});return Array.from(best.values()).sort(compareSsids)}
+function isOpen(ap){if(ap.open)return true;if(ap.auth===0||ap.auth==='0')return true;return typeof ap.auth==='string'&&ap.auth.toLowerCase().includes('open')}
+function signalLevel(rssi){return rssi>=-55?4:rssi>=-67?3:rssi>=-78?2:1}
+function selectNetwork(ap,button){if(selectedButton)selectedButton.setAttribute('aria-selected','false');selectedButton=button;button.setAttribute('aria-selected','true');ssidInput.value=ap.ssid;formError.textContent='';passwordInput.value='';closeNetworkMenu();if(isOpen(ap)){passwordInput.placeholder=t.openPassword;submit.focus()}else{passwordInput.placeholder=t.passwordPlaceholder;passwordInput.focus()}}
+function renderNetworks(items){scanItems=items;scanHasResult=true;networks.replaceChildren();if(!items.length){setScanState(t.scanEmpty);return}items.forEach(ap=>{const button=document.createElement('button');button.type='button';button.className='network';button.setAttribute('role','option');button.setAttribute('aria-selected','false');const label=document.createElement('span');label.style.minWidth='0';const name=document.createElement('span');name.className='network-name';name.textContent=ap.ssid;const meta=document.createElement('span');meta.className='network-meta';meta.textContent=(isOpen(ap)?t.openNetwork:t.securedNetwork);label.append(name,meta);const signal=document.createElement('span');signal.className='signal s'+signalLevel(ap.rssi);signal.setAttribute('aria-hidden','true');for(let i=0;i<4;i++)signal.append(document.createElement('i'));button.append(label,signal);button.addEventListener('click',()=>selectNetwork(ap,button));networks.append(button)});scanState.hidden=true;networks.hidden=false}
+function scanGenerationOf(data){const value=data&&firstDefined(data.generation,data.scan_generation,data.scanGeneration);const generation=Number(value);return Number.isFinite(generation)&&generation>=0?generation:null}
+async function scan(){if(scanBusy)return;scanBusy=true;refresh.disabled=true;refresh.setAttribute('aria-busy','true');setScanState(t.scanning);const initial=scanGeneration===null;const baseline=scanGeneration;let complete=false;try{for(let attempt=0;attempt<7;attempt++){const response=await fetchLocal(attempt===0&&!initial?'/scan?refresh=1':'/scan');if(!response.ok)throw new Error('scan');const data=await response.json();const items=normalizeAps(data);const generation=scanGenerationOf(data);const initialComplete=initial&&generation>0&&(items.length>0||data.scanning===false);const fresh=!initial&&generation!==null&&baseline!==null&&generation>baseline;if(initialComplete||fresh){scanGeneration=generation;renderNetworks(items);complete=true;break}await delay(650)}if(!complete)throw new Error('scan stale')}catch(error){if(scanHasResult)renderNetworks(scanItems);else setScanState(t.scanError)}finally{scanBusy=false;refresh.disabled=false;refresh.setAttribute('aria-busy','false')}}
+function utf8Length(value){let bytes=0;for(let index=0;index<value.length;index++){const code=value.charCodeAt(index);if(code<128)bytes++;else if(code<2048)bytes+=2;else if(code>=55296&&code<=56319){const next=value.charCodeAt(index+1);if(next>=56320&&next<=57343){bytes+=4;index++}else bytes+=3}else bytes+=3}return bytes}
+function passwordValid(value){const bytes=utf8Length(value);if(!bytes)return true;if(bytes<8||bytes>64)return false;return bytes!==64||/^[0-9a-fA-F]{64}$/.test(value)}
+function stopPolling(){if(pollTimer){clearTimeout(pollTimer);pollTimer=0}}
+function statusDetail(data,fallback){const value=data&&firstDefined(data.portal&&data.portal.detail,data.detail,data.message,data.error);const messages={timeout:lang==='zh'?'连接超时，请检查路由器后重试。':'Connection timed out. Check the router and retry.',wifi_rejected:lang==='zh'?'Wi-Fi 名称或密码不正确。':'The Wi-Fi name or password is incorrect.',storage_error:lang==='zh'?'设备暂时无法保存网络信息，请重试。':'Mosaico could not save the network. Try again.',busy:lang==='zh'?'设备正忙，请稍后重试。':'Mosaico is busy. Try again shortly.',internal_error:lang==='zh'?'配网暂时失败，请重新尝试。':'Setup failed temporarily. Try again.'};return typeof value==='string'&&messages[value]?messages[value]:fallback}
+function networkStateOf(data){const network=data&&data.network;const raw=network&&network.state;return String(raw===undefined||raw===null?'':raw).toLowerCase()}
+function portalStateOf(data){const portal=data&&data.portal;const raw=portal&&portal.state;return String(raw===undefined||raw===null?'':raw).toLowerCase()}
+function networkIsOnline(data){const network=data&&data.network;return !!(network&&(network.online===true||networkStateOf(data)==='online'))}
+function networkHasFailed(data){const state=networkStateOf(data);return portalStateOf(data)==='failed'||['failed','failure','error','timeout'].includes(state)}
+async function pollSetupStatus(){
+  stopPolling();
+  try{
+    const response=await fetchLocal('/api/setup/status');
+    if(!response.ok)throw new Error('status');
+    const data=await response.json(), state=portalStateOf(data);
+    if(networkHasFailed(data)){report(t.networkFailed,statusDetail(data,t.networkFailedFallback),true);return}
+    if(state==='waiting'&&!wifiPollStarted){showWifiStage();return}
+    if(networkIsOnline(data)&&['success','connected'].includes(state)){
+      report(t.done,t.doneDetail);
+      // A lost acknowledgement does not undo a committed credential.
+      try{await fetchLocal('/api/setup/finish',{method:'POST'})}catch{}
+      return
+    }
+    if(!wifiPollStarted)wifiPollStarted=Date.now();
+    pollFailures=0;showNetworkConnecting(false)
+  }catch{
+    if(!wifiPollStarted){
+      if(++initialFailures>=3){
+        $('startup-title').textContent=t.startupFailed;$('startup-detail').textContent=t.startupDetail;
+        $('startup-retry').hidden=false;$('startup-retry').disabled=false;return
+      }
+    }else if(++pollFailures>=3)report(t.networkSlow,t.networkSlowDetail)
+  }
+  if(wifiPollStarted&&Date.now()-wifiPollStarted>60000){report(t.networkTimeout,t.networkTimeoutDetail,true);return}
+  pollTimer=setTimeout(pollSetupStatus,900)
+}
+async function submitForm(event){event.preventDefault();formError.textContent='';const ssid=ssidInput.value,password=passwordInput.value;if(!ssid.trim()){formError.textContent=t.ssidRequired;ssidInput.focus();return}if(utf8Length(ssid)>32){formError.textContent=t.ssidTooLong;ssidInput.focus();return}if(!passwordValid(password)){formError.textContent=t.passwordInvalid;passwordInput.focus();return}submit.disabled=true;showNetworkConnecting(false);const body=new URLSearchParams();body.set('ssid',ssid);body.set('password',password);try{const response=await fetchLocal('/configure',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'},body:body.toString()});if(!response.ok){throw new Error(String(response.status))}passwordInput.value='';wifiPollStarted=Date.now();pollFailures=0;stopPolling();pollTimer=setTimeout(pollSetupStatus,450)}catch(error){wifiPollStarted=Date.now();pollFailures=0;stopPolling();showNetworkConnecting(true);pollTimer=setTimeout(pollSetupStatus,450)}}
+$('startup-retry').addEventListener('click',()=>{initialFailures=0;$('startup-retry').hidden=true;pollSetupStatus()});
+refresh.addEventListener('click',scan);form.addEventListener('submit',submitForm);
+ssidToggle.addEventListener('click',()=>{if(ssidMenu.hidden)openNetworkMenu();else closeNetworkMenu(true)});
+ssidInput.addEventListener('click',openNetworkMenu);
+ssidInput.addEventListener('keydown',event=>{if(event.key==='Escape'&&!ssidMenu.hidden){event.preventDefault();closeNetworkMenu()}else if(event.key==='ArrowDown'){event.preventDefault();openNetworkMenu();const first=networks.querySelector('.network');if(first)first.focus()}});
+ssidInput.addEventListener('input',()=>{if(selectedButton){selectedButton.setAttribute('aria-selected','false');selectedButton=null}formError.textContent=''})
+passwordInput.addEventListener('input',()=>{formError.textContent=''})
+document.addEventListener('click',event=>{if(!ssidMenu.hidden&&!ssidCombobox.contains(event.target))closeNetworkMenu()});
+$('toggle-password').addEventListener('click',event=>{const reveal=passwordInput.type==='password';passwordInput.type=reveal?'text':'password';event.currentTarget.textContent=reveal?t.hide:t.show;event.currentTarget.setAttribute('aria-pressed',String(reveal));passwordInput.focus()})
+$('wifi-retry').addEventListener('click',()=>{stopPolling();wifiPollStarted=0;submit.disabled=false;showWifiStage();passwordInput.focus()})
+pollSetupStatus();
+</script>
+</body>
+</html>

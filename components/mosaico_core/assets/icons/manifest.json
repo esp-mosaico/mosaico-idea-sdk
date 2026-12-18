@@ -1,0 +1,309 @@
+{
+  "source_sha256": "ab85225ecc1daa2033607856f03dd2dabcbc08e2d260a5b97e17c690aa929766",
+  "renderer": {
+    "sharp": "0.35.4",
+    "vips": "8.18.6",
+    "rsvg": "2.62.91"
+  },
+  "assets": [
+    {
+      "name": "mosaico_icon_wifi_26",
+      "icon": "Wifi",
+      "size": 26,
+      "stroke_viewbox": 1.8,
+      "stride": 28,
+      "bytes": 728,
+      "sha256": "7627e9583e7bb61ec73849e5d143e6f3f98dc3f8e7afb465bd3e71c814628a1b"
+    },
+    {
+      "name": "mosaico_icon_wifi_off_26",
+      "icon": "WifiOff",
+      "size": 26,
+      "stroke_viewbox": 1.8,
+      "stride": 28,
+      "bytes": 728,
+      "sha256": "093b5412299f53f5d23a93723d58e80112fe312043376b4892acaaf455551cf6"
+    },
+    {
+      "name": "mosaico_icon_wifi_28",
+      "icon": "Wifi",
+      "size": 28,
+      "stroke_viewbox": 1.8,
+      "stride": 28,
+      "bytes": 784,
+      "sha256": "46cf62b62f31bb41220a279ebbcdc3dcca0ce0010fb242442b4a6fec32d5669d"
+    },
+    {
+      "name": "mosaico_icon_wifi_off_28",
+      "icon": "WifiOff",
+      "size": 28,
+      "stroke_viewbox": 1.8,
+      "stride": 28,
+      "bytes": 784,
+      "sha256": "788fa1aaad9f00cd0383b4db23be275f2d2631de0cd2ba3750524c9d484fee8e"
+    },
+    {
+      "name": "mosaico_icon_wifi_72",
+      "icon": "Wifi",
+      "size": 72,
+      "stroke_viewbox": 1.5,
+      "stride": 72,
+      "bytes": 5184,
+      "sha256": "6bff8974ef38226c30ef0bd59d1bfffe2e9b4626c08409908ab1df45a4fa59f2"
+    },
+    {
+      "name": "mosaico_icon_wifi_off_72",
+      "icon": "WifiOff",
+      "size": 72,
+      "stroke_viewbox": 1.5,
+      "stride": 72,
+      "bytes": 5184,
+      "sha256": "062f95d9ff11c3372c31fb46d5248de8e1bc8765a05e1dd9a923a1327cceee55"
+    },
+    {
+      "name": "mosaico_icon_bot_26",
+      "icon": "Bot",
+      "size": 26,
+      "stroke_viewbox": 1.8,
+      "stride": 28,
+      "bytes": 728,
+      "sha256": "ea3bde2d80914b08c84a190dc14343737af8b0a170fc2e9815490d0191c39f96"
+    },
+    {
+      "name": "mosaico_icon_bot_off_26",
+      "icon": "BotOff",
+      "size": 26,
+      "stroke_viewbox": 1.8,
+      "stride": 28,
+      "bytes": 728,
+      "sha256": "d1be83ac8c7ada47b8600bf6fce297d0a8cd3e4eb0c84061f09051940f9c0f22"
+    },
+    {
+      "name": "mosaico_icon_bot_28",
+      "icon": "Bot",
+      "size": 28,
+      "stroke_viewbox": 1.8,
+      "stride": 28,
+      "bytes": 784,
+      "sha256": "2732c8582e21854dea08b14ba38f42f1aa30f6bb88361898cbab66a87c48b649"
+    },
+    {
+      "name": "mosaico_icon_bot_off_28",
+      "icon": "BotOff",
+      "size": 28,
+      "stroke_viewbox": 1.8,
+      "stride": 28,
+      "bytes": 784,
+      "sha256": "8abd6bc95954a6db68fc758324f365836e61138ce4352ec00b3616e705ebcd33"
+    },
+    {
+      "name": "mosaico_icon_bot_72",
+      "icon": "Bot",
+      "size": 72,
+      "stroke_viewbox": 1.5,
+      "stride": 72,
+      "bytes": 5184,
+      "sha256": "6e68a031d47d200fd6be660a033a507eb6570cade8bf7ff742570bffc2250d93"
+    },
+    {
+      "name": "mosaico_icon_bot_off_72",
+      "icon": "BotOff",
+      "size": 72,
+      "stroke_viewbox": 1.5,
+      "stride": 72,
+      "bytes": 5184,
+      "sha256": "8d80530331fb26c140f68a6cd26d6f5f69c0ceca752143ff330ec099b8fcfea7"
+    },
+    {
+      "name": "mosaico_icon_battery_28",
+      "icon": "Battery",
+      "size": 28,
+      "stroke_viewbox": 1.5,
+      "stride": 28,
+      "bytes": 784,
+      "sha256": "79df5e30f89959ca66adebe5aae5dc7d3c9f7e93d162ce6f1f153744dc0fe374"
+    },
+    {
+      "name": "mosaico_icon_battery_32",
+      "icon": "Battery",
+      "size": 32,
+      "stroke_viewbox": 1.5,
+      "stride": 32,
+      "bytes": 1024,
+      "sha256": "e9d94a165d8054a0dbce8cf2cf220d531d12ab4871287437ff5d990ac39b7e49"
+    },
+    {
+      "name": "mosaico_icon_power_16",
+      "icon": "MosaicoPowerBolt",
+      "size": 16,
+      "stroke_viewbox": 0,
+      "stride": 16,
+      "bytes": 256,
+      "sha256": "453fbde804818d88b30a03f0c4c45df307dc59bc5667eddf61a83dfc14779afa",
+      "source": "Original Mosaico shell geometry in tools/generate_native_icons.mjs"
+    },
+    {
+      "name": "mosaico_icon_link_34",
+      "icon": "Link",
+      "size": 34,
+      "stroke_viewbox": 1.6,
+      "stride": 36,
+      "bytes": 1224,
+      "sha256": "dc8fbd09d8ccb6941de830e5b7ed86550fe58d1c149c235cbcf82606f9316ad1"
+    },
+    {
+      "name": "mosaico_icon_bell_34",
+      "icon": "Bell",
+      "size": 34,
+      "stroke_viewbox": 1.6,
+      "stride": 36,
+      "bytes": 1224,
+      "sha256": "2e06cd779b0eef48403da2e5665ab64f5132070cc2ba01e6d96d9a15e5382ee3"
+    },
+    {
+      "name": "mosaico_icon_bell_off_34",
+      "icon": "BellOff",
+      "size": 34,
+      "stroke_viewbox": 1.6,
+      "stride": 36,
+      "bytes": 1224,
+      "sha256": "430b7f7bb27ba8a093132d4ebf0c56756b11afba2f04d58e2d198dca898d6106"
+    },
+    {
+      "name": "mosaico_icon_settings_34",
+      "icon": "Settings",
+      "size": 34,
+      "stroke_viewbox": 1.6,
+      "stride": 36,
+      "bytes": 1224,
+      "sha256": "393b6ec2e79c14529905f136a08fd320a7f67cd083ca93af77e00b272bd84777"
+    },
+    {
+      "name": "mosaico_icon_volume_28",
+      "icon": "Volume2",
+      "size": 28,
+      "stroke_viewbox": 1.8,
+      "stride": 28,
+      "bytes": 784,
+      "sha256": "61095a3b6fd110adc94c3cb9ff148ec80ca4c3f0c4e700bbd8e0dbbd96d1ba31"
+    },
+    {
+      "name": "mosaico_icon_volume_off_28",
+      "icon": "VolumeX",
+      "size": 28,
+      "stroke_viewbox": 1.8,
+      "stride": 28,
+      "bytes": 784,
+      "sha256": "a8390b7c3d974ae8ff923cc95fe4af9f9d221a21707250437a1dcdc66274eb3c"
+    },
+    {
+      "name": "mosaico_icon_sun_28",
+      "icon": "Sun",
+      "size": 28,
+      "stroke_viewbox": 1.8,
+      "stride": 28,
+      "bytes": 784,
+      "sha256": "5c90780b838cb710ac332a78c0ac4b9baa668fc149bfb06b36da3b83735de364"
+    },
+    {
+      "name": "mosaico_icon_up_60",
+      "icon": "ChevronUp",
+      "size": 60,
+      "stroke_viewbox": 1.5,
+      "stride": 60,
+      "bytes": 3600,
+      "sha256": "0341d91a23faf2ae963297f17f119e140640225f012b91f72fd8283744d0dda9"
+    },
+    {
+      "name": "mosaico_icon_moon_28",
+      "icon": "Moon",
+      "size": 28,
+      "stroke_viewbox": 1.8,
+      "stride": 28,
+      "bytes": 784,
+      "sha256": "aa91e1e36682165d62060a32770bd5713ff12e0ff21c63722a7628b36808ca9b"
+    },
+    {
+      "name": "mosaico_icon_panels_28",
+      "icon": "PanelsTopLeft",
+      "size": 28,
+      "stroke_viewbox": 1.8,
+      "stride": 28,
+      "bytes": 784,
+      "sha256": "e9aca7ba62a02b61be50f0de15d15bc004e6cd29114491ce60bb5cb39f0e1ba5"
+    },
+    {
+      "name": "mosaico_icon_language_28",
+      "icon": "Languages",
+      "size": 28,
+      "stroke_viewbox": 1.8,
+      "stride": 28,
+      "bytes": 784,
+      "sha256": "59cc9c0e36f17844a0cfd344ef349056bcf0843e7dde50580b01e5ad00bef127"
+    },
+    {
+      "name": "mosaico_icon_reset_28",
+      "icon": "RotateCcw",
+      "size": 28,
+      "stroke_viewbox": 1.8,
+      "stride": 28,
+      "bytes": 784,
+      "sha256": "245921c922fd1994d99562bdf3adcd4981e3d70fab46300cb5d7487ef2ac41c1"
+    },
+    {
+      "name": "mosaico_icon_vibrate_28",
+      "icon": "Vibrate",
+      "size": 28,
+      "stroke_viewbox": 1.8,
+      "stride": 28,
+      "bytes": 784,
+      "sha256": "100d972fc54b69bddf19cd2b7d75978a0597f40a988e4c7bf3cfe9f557c98df0"
+    },
+    {
+      "name": "mosaico_icon_back_28",
+      "icon": "ChevronLeft",
+      "size": 28,
+      "stroke_viewbox": 1.8,
+      "stride": 28,
+      "bytes": 784,
+      "sha256": "797472a84801892316732b8458144bbff6882d6bdacba15e8a92e57dda49d132"
+    },
+    {
+      "name": "mosaico_icon_forward_22",
+      "icon": "ChevronRight",
+      "size": 22,
+      "stroke_viewbox": 1.8,
+      "stride": 24,
+      "bytes": 528,
+      "sha256": "a9ff6f57e98b8e6eba68f39fa66488202a3bf6d29f0565cd21b21868b5696d7b"
+    },
+    {
+      "name": "mosaico_icon_check_22",
+      "icon": "Check",
+      "size": 22,
+      "stroke_viewbox": 1.8,
+      "stride": 24,
+      "bytes": 528,
+      "sha256": "1245a316c78f6e0623e916088207152893fdd9535b669062b9676236010f28e4"
+    },
+    {
+      "name": "mosaico_icon_expand_28",
+      "icon": "Expand",
+      "size": 28,
+      "stroke_viewbox": 1.8,
+      "stride": 28,
+      "bytes": 784,
+      "sha256": "b5702cc398941847ff4d169562d5e1a2903b1485c695ad32de753376f361ca5c"
+    },
+    {
+      "name": "mosaico_icon_minimize_28",
+      "icon": "Minimize",
+      "size": 28,
+      "stroke_viewbox": 1.8,
+      "stride": 28,
+      "bytes": 784,
+      "sha256": "e2605f1c4e2192189a316c04bb702c7d3f277c6c8d6bb0ff62b2a4246602b2f6"
+    }
+  ],
+  "total_mask_bytes": 47024
+}

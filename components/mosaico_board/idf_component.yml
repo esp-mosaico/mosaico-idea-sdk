@@ -1,0 +1,26 @@
+version: "4.7.0"
+description: Reusable board integration for the ESP32-S31 Mosaico hardware
+dependencies:
+  idf: ">=6.2"
+  espressif/button: "4.2.1"
+  espressif/cmake_utilities: "0.5.3"
+  espressif/esp_codec_dev: "~2.0.0-beta5"
+  espressif/esp_flash_dispatcher: "1.0.2"
+  # spiffs_create_partition_assets() and mmap_assets_*() for a product's
+  # declared assets (cmake/mosaico_product_artifacts.cmake). The ESP-GSP
+  # renderer owns display synchronization, so this component does not add a
+  # display UI dependency.
+  espressif/esp_mmap_assets: "2.0.1"
+  espressif/esp_tinyusb: "==2.4.0"
+  # Keep the qualified ESP-Iris and GSP transitive versions across camera profiles.
+  espressif/tinyusb:
+    version: "==0.21.0~2"
+    require: "no"
+  espressif/freetype:
+    version: "==2.14.3~1"
+    require: "no"
+  espressif/mdns: "1.12.0"
+  espressif/esp_video:
+    version: "==2.6.0"
+    rules:
+      - if: "target == esp32s31 && $CONFIG{MOSAICO_CAMERA_MCP} == True"

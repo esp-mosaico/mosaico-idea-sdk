@@ -1,0 +1,13 @@
+{
+ "fragment": "home",
+ "note": "S1 Home: the mode pages in a horizontal, cyclic page_flow (docs/GSP-UI-ARCHITECTURE.md). GSP owns the swipe between them, its drag, velocity-adaptive settle and commit rule; C learns the settled page (mosaico_ui_gsp_stage.c) and moves the flow with esp_gsp_page_flow_set_page() when the state navigates (Home, the lock key). The flow's viewport starts at y=48, under the status bar: a drag snapshots the composited viewport, so a full-screen flow would carry the bar with the page. Each page layer sits at y=-48 so its content keeps the screen position it had in a full-screen flow. With a product manifest, the ABI v3 linker replaces these defaults with one page per manifest mode and its namespaced product fragment. Without a product manifest, the fallback pages are placeholders, one per mode of the GSP build's placeholder product (MOSAICO_UI_GSP_HOME_PAGES): page 0 holds the M4a wordmark and Wi-Fi icon (fragments/wordmark.json, icon.json), pages 1 and 2 a caption each. The pages have no fill of their own: the scene's black shows through.",
+ "objects": [
+  {"type": "page_flow", "name": "home", "x": 0, "y": 0, "w": 480, "h": 480, "enabled": true, "disabled_opacity": 0, "page_count": 3, "axis": "horizontal", "cyclic": true, "bar_height": 0,
+   "pages": ["home_page0", "home_page1", "home_page2"]},
+  {"type": "layer", "name": "home_page0", "parent_name": "home", "x": 0, "y": 0, "w": 480, "h": 480},
+  {"type": "layer", "name": "home_page1", "parent_name": "home", "x": 480, "y": 0, "w": 480, "h": 480},
+  {"type": "label", "parent_name": "home_page1", "x": 0, "y": 226, "w": 480, "font": "mosaico_body_24", "fg_color": "#FFFFFF", "text_align": "center", "text": "Mode 2"},
+  {"type": "layer", "name": "home_page2", "parent_name": "home", "x": 960, "y": 0, "w": 480, "h": 480},
+  {"type": "label", "parent_name": "home_page2", "x": 0, "y": 226, "w": 480, "font": "mosaico_body_24", "fg_color": "#FFFFFF", "text_align": "center", "text": "Mode 3"}
+ ]
+}

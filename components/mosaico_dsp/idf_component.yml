@@ -1,0 +1,5 @@
+version: "1.0.0"
+description: >-
+  Real-time 16 kHz single-precision audio DSP engine (256-pt radix-2 FFT, Hann
+  window, A-weighted dB(A) SPL, 32-band spectrum, 12-pitch chroma, clap onset
+  detection, and 512-sample YIN pitch detector with parabolic interpolation).

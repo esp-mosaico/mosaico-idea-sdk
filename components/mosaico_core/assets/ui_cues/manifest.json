@@ -1,0 +1,245 @@
+{
+  "schema_version": 1,
+  "sample_rate_hz": 16000,
+  "channels": 1,
+  "sample_format": "signed PCM16 little-endian",
+  "boundary_fade": {
+    "curve": "raised cosine",
+    "fade_in_samples": 16,
+    "fade_in_ms": 1.0,
+    "fade_out_samples": 80,
+    "fade_out_ms": 5.0,
+    "endpoint_max_abs_pcm": 0,
+    "probe_samples": 4,
+    "probe_peak_max_abs_pcm": 512
+  },
+  "authoring": {
+    "tool": "FFmpeg 8.1.2",
+    "processing": "Kenney interaction cues: catalog matched_gain, 16 kHz mono resample, 1 ms raised-cosine fade-in, 5 ms raised-cosine fade-out, PCM16. UI SFX semantic cues: matched_gain, 16 kHz mono resample, trim to per-cue target_ms, 1 ms fade-in + per-cue raised-cosine tail fade-out, PCM16.",
+    "resample_filter": "aresample=16000:filter_size=64:phase_shift=10:exact_rational=1",
+    "note": "Authoring is offline. Kenney finals are pre-authored and unchanged; run with --author to rebuild only the UI SFX finals from checked-in audition WAVs. Normal builds consume checked-in WAVs and verify the generated C asset."
+  },
+  "cues": [
+    {
+      "index": 0,
+      "event": "TAP",
+      "file": "kenney/tap.wav",
+      "source_file": "Audio/click1.ogg",
+      "source_sha256": "59175ac17cd49a68dd736285738441287636112a84a6f7ce0d89921bda5a5360",
+      "audition_wav_sha256": "c171016ad752d26ce318fa0a10872490ac70e7dac420d106e9b6bfa79c9fd235",
+      "matched_gain": 0.6553,
+      "sample_count": 1455,
+      "pcm_sha256": "1bbd536665360c6d90efb9487eec9931908e2db519f4e2fe400f87a772e99c3d",
+      "wav_sha256": "9d7088accb4b08fb1b36e0e9f42cf11a02aa4a8d81a60f8f756c5ad3b9eaab72"
+    },
+    {
+      "index": 1,
+      "event": "KEY",
+      "file": "kenney/key.wav",
+      "source_file": "Audio/click2.ogg",
+      "source_sha256": "c394b46bc6737f7f7edfbfa3031ce621b7a43d498d456d6198364eee9cd3e306",
+      "audition_wav_sha256": "763abe9998fd2f7b5fbee6abf8cf7864388b67694d100f303c19bbec7558e948",
+      "matched_gain": 0.7779,
+      "sample_count": 845,
+      "pcm_sha256": "d82700fc1529a2660ae1f0178de259a2bf44f3891f3a5d02ea52be2e69b8ba84",
+      "wav_sha256": "13fc59a0ce4e271b4a9c6d087da8d766b5fd6f8bea82e5d68e567cd5ba42e184"
+    },
+    {
+      "index": 2,
+      "event": "MODE_NEXT",
+      "file": "kenney/mode-next.wav",
+      "source_file": "Audio/rollover4.ogg",
+      "source_sha256": "8b70e47aa1d51d220a3609a02cc50ceed6e05a20f51c6f8daaf5fd83eae42cf3",
+      "audition_wav_sha256": "4c1d1383d6f774b32594aef66fb233bde6256459e6e9b4ce4187219785d3b6a3",
+      "matched_gain": 2.3529,
+      "sample_count": 1765,
+      "pcm_sha256": "75a69bd6de64f771cdc051c8e9da8e038297d4218b992f3bfca69e5be6aef84d",
+      "wav_sha256": "e0604bf52aae6643e56c0886948f6edebf60754764ddbb18466ee80acfa7a04f"
+    },
+    {
+      "index": 3,
+      "event": "MODE_PREV",
+      "file": "kenney/mode-prev.wav",
+      "source_file": "Audio/rollover5.ogg",
+      "source_sha256": "3e1805b914a66e63695913d19ba98c5ec584cc69d29c7167d83c460ab752a5d3",
+      "audition_wav_sha256": "d121035ace0b31cdbdb89e5b7a8e43a1425ba39e49c893606f630e8e8ba7d703",
+      "matched_gain": 1.9435,
+      "postprocess": "pad with silence to MODE_NEXT length",
+      "sample_count": 1765,
+      "pcm_sha256": "0a5331748b1a8dd9640e763efd287d6d641df986444a96f8f10d53971b8618cc",
+      "wav_sha256": "1744868343244940e6fae405c4b3eda98fbac87d8bc5d1c862bff6803526c4c8"
+    },
+    {
+      "index": 4,
+      "event": "STYLE",
+      "file": "kenney/style.wav",
+      "source_file": "Audio/switch7.ogg",
+      "source_sha256": "7a3032d1dae63d1096cf2f1e59cb43e598d5229dcb9617e9d3fb13e96c78d5f2",
+      "audition_wav_sha256": "19ae725fc763bb0edd2af8de421c979540054faca03ffb277d07c939604aa309",
+      "matched_gain": 0.9323,
+      "sample_count": 3031,
+      "pcm_sha256": "bfb679be68a1683bf686ada9dc3af4d4377b31ffa2e2e4e3d231e569ffc4c355",
+      "wav_sha256": "86cf64e7e39d7b1f43eb3345d4b5f084303ff8a198cf6ba047348cbcc06829dd"
+    },
+    {
+      "index": 5,
+      "event": "PANEL_OPEN",
+      "file": "kenney/panel-open.wav",
+      "source_file": "Audio/switch28.ogg",
+      "source_sha256": "2f7b627d85ce1530faef5374d3826bfca1ff2823b1b41d5f908448976061e2d4",
+      "audition_wav_sha256": "bfe133a00848728c480101eb2af9f57afc5f73d37b32dcecab0762006f372517",
+      "matched_gain": 0.6376,
+      "sample_count": 3232,
+      "pcm_sha256": "1a9be1381a6aeb5467daf4207756c3e08d268de8ba181937a5950769be550ab3",
+      "wav_sha256": "3cb03f8024250b93908237c99fcf6ce477551623e65581a5e000a8815ccb4ef0"
+    },
+    {
+      "index": 6,
+      "event": "PANEL_CLOSE",
+      "file": "kenney/panel-close.wav",
+      "source_file": "Audio/switch29.ogg",
+      "source_sha256": "b2923ed170e963b5e211bf73e75f8eeb41f6b49a46eb52f3b3fc43234c713a16",
+      "audition_wav_sha256": "5386088a5681436e2ba46d187de9b3863e8b7dc0708419b58b84242188ab203f",
+      "matched_gain": 0.8862,
+      "postprocess": "trim to 300 ms before the uniform boundary fades",
+      "sample_count": 4800,
+      "pcm_sha256": "d9f4d4a62b843b77e7b5e2df93690df497af3210352d4649f6ba72d5ee7cc84f",
+      "wav_sha256": "e630a41c5ff6cd5a960dadbce9cb2eb70a8aefb52d90cb47540c9c8d627a43ab"
+    },
+    {
+      "index": 7,
+      "event": "VOL",
+      "file": "kenney/vol.wav",
+      "source_file": "Audio/rollover2.ogg",
+      "source_sha256": "d0bc0fcba496d73df1da8c145e5330df75f87ab5a4f33a9b71461b006b5c338e",
+      "audition_wav_sha256": "7a5fa1901a21fa25ada8102ae17cb9d82b3711f6a3038bd8694aee34128a9921",
+      "matched_gain": 1.0221,
+      "sample_count": 871,
+      "pcm_sha256": "47a7dfa8062aa53538153086c28653c955f51aa2e4d0d7570156a5d6ac0261f3",
+      "wav_sha256": "cab62f9c413fbf2177e7dc704b69290fa71c5c1a0d7898874d09c086c9e9f544"
+    },
+    {
+      "index": 8,
+      "event": "CONFIRM",
+      "file": "uisfx/confirm.wav",
+      "license": "CC0-1.0",
+      "source_file": "packages/uisfx/sounds/soft/success.ogg",
+      "source_sha256": "c2e1f8b9c2a836122fc9f5a291319294ed06e7faad748295cbeef86f7ad2b80f",
+      "audition_wav": "uisfx/audition/success.wav",
+      "audition_wav_sha256": "c10b65ee9e6205add2b2a685814331c44e5eb220e59823365034f88b2d162618",
+      "matched_gain": 1.319,
+      "target_ms": 400,
+      "fade_out_samples": 1200,
+      "sample_count": 6400,
+      "pcm_sha256": "f2d751a8a1fd7ed987b06b927385fab4e7151700d8280f25da0eaffd44a7814c",
+      "wav_sha256": "9e0329fd1f46f31dde256bfc3728975e06bce6cd7fafd78e244632de799917eb"
+    },
+    {
+      "index": 9,
+      "event": "ERROR",
+      "file": "uisfx/error.wav",
+      "license": "CC0-1.0",
+      "source_file": "packages/uisfx/sounds/soft/error.ogg",
+      "source_sha256": "e6e6d59c43a9af8fee9020ec1ce7da2d654513d25dd1455f35c07f6620004270",
+      "audition_wav": "uisfx/audition/error.wav",
+      "audition_wav_sha256": "1ccff9f53fc61beb0e884b5f93610296883de301ae2a03e2ccc0cbf8673b853e",
+      "matched_gain": 1.326,
+      "target_ms": 350,
+      "fade_out_samples": 1120,
+      "sample_count": 5600,
+      "pcm_sha256": "d0b0a6174b9f3763c523455461bfee5f652d7c452f0ddece8850a5725c73ea4a",
+      "wav_sha256": "65f2afeaa65fc16d09d6eed148f6473491d41379156eb1a35d16cb6d436d03a9"
+    },
+    {
+      "index": 10,
+      "event": "VOICE_BEGIN",
+      "file": "uisfx/voice-begin.wav",
+      "license": "CC0-1.0",
+      "source_file": "packages/uisfx/sounds/soft/start.ogg",
+      "source_sha256": "b9c9aef6ecbe678157d28b9cf1afd6392ad0cb18ed30d357c0d5a56492bdc7ee",
+      "audition_wav": "uisfx/audition/start.wav",
+      "audition_wav_sha256": "bc7b443cf1b06a1621d120a8cee4b591887effa259fef2c44e2ea75f64451b0e",
+      "matched_gain": 1.301,
+      "target_ms": 350,
+      "fade_out_samples": 1120,
+      "sample_count": 5600,
+      "pcm_sha256": "821ef9340d62ce6444d81416892c1957b7310d2c3375576c0dce7f47e238c7d3",
+      "wav_sha256": "1ce36c523a370cae994a1cfa0671636291c41f5289688c61e882bced2c4a45fa"
+    },
+    {
+      "index": 11,
+      "event": "VOICE_END",
+      "file": "uisfx/voice-end.wav",
+      "license": "CC0-1.0",
+      "source_file": "packages/uisfx/sounds/soft/stop.ogg",
+      "source_sha256": "becfe0563f2d0d78cf986db98c1cacb454f1450c36a638785ce104e0593e03c3",
+      "audition_wav": "uisfx/audition/stop.wav",
+      "audition_wav_sha256": "eb28ddebf9641a3271f26bc3c70621259511554793ddc90b5d136e89ccd9e0a8",
+      "matched_gain": 1.319,
+      "target_ms": 300,
+      "fade_out_samples": 1000,
+      "sample_count": 4800,
+      "pcm_sha256": "264644d3ae405a81e72ffc6520b535f666bbceebdb5994a0069cc2e48e87d0ea",
+      "wav_sha256": "8723ccb09fe58fcc42273ec9e889fa41f4a1b8457b16d40374b597a9cf7fec45"
+    },
+    {
+      "index": 12,
+      "event": "WAKE",
+      "file": "uisfx/wake.wav",
+      "license": "CC0-1.0",
+      "source_file": "packages/uisfx/sounds/soft/wake.ogg",
+      "source_sha256": "db9487ee1120fa81b606d6d44f81243d424708c81053c308db7d41c20190f3c4",
+      "audition_wav": "uisfx/audition/wake.wav",
+      "audition_wav_sha256": "eb33d31e5204c4122c8031f3e6c6ffeafd3ddc6c711fe87ae8d17d940891dc1d",
+      "matched_gain": 1.3,
+      "target_ms": 350,
+      "fade_out_samples": 1120,
+      "sample_count": 5600,
+      "pcm_sha256": "4ff92ba6cd20b6bab2a4016a692cfa6eecf5c705d57aeb6b6b78fcbd733d2644",
+      "wav_sha256": "3ecf65084015d7fc30357653ef10eb2e3a96722003bfb9b4242c9fc16fdf24d6"
+    },
+    {
+      "index": 13,
+      "event": "BOOT",
+      "file": "uisfx/boot.wav",
+      "license": "CC0-1.0",
+      "source_file": "packages/uisfx/sounds/soft/achievement.ogg",
+      "source_sha256": "ae56087ab724a393d95de4157253d64a28dcbd3cfb16c3e641d4fa5eac32115e",
+      "audition_wav": "uisfx/audition/achievement.wav",
+      "audition_wav_sha256": "4e3ce77687c860157546addd756b8f844128957f7efcaf4c9754b18b90088fd2",
+      "matched_gain": 1.348,
+      "target_ms": 600,
+      "fade_out_samples": 1440,
+      "sample_count": 9600,
+      "pcm_sha256": "846498eff0954f9d2b741c101f833f945c4eb0c238ceb9833f2287493915dce8",
+      "wav_sha256": "fc0bd7d08c8c572823b8701bfc0de2a8813c5a481cde2b9a4693e5dd1dc88ba3"
+    }
+  ],
+  "licenses": [
+    {
+      "spdx": "CC0-1.0",
+      "copyright": "Kenney Vleugels (Kenney.nl)",
+      "file": "LICENSE-KENNEY-CC0.txt",
+      "sha256": "4f88ab3c885c87874834441a0d009cea8942f57461d7b870be65cf4e31362073"
+    },
+    {
+      "spdx": "CC0-1.0",
+      "copyright": "Yuki Capital / UI SFX (github.com/romainsimon/uisfx)",
+      "file": "LICENSE-UISFX-CC0.txt",
+      "sha256": "b608f986ab3b405a626f33345ccd216fba9f6d6cb0ec8b9672a0cc3d4bbda0c9"
+    }
+  ],
+  "sources": [
+    {
+      "name": "Kenney UI Audio",
+      "official_page": "https://www.kenney.nl/assets/ui-audio",
+      "archive_sha256": "946fc23a63d535d693eb31b2eabb80c8c28d6351e2186b344ceb71b2cb1d5eb6"
+    },
+    {
+      "name": "UI SFX (Soft)",
+      "official_page": "https://uisfx.com",
+      "repository": "https://github.com/romainsimon/uisfx",
+      "commit": "8ee440ddd968a0e495cc0741c3b155ad67596d7d"
+    }
+  ]
+}

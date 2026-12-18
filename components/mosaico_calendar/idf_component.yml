@@ -1,0 +1,4 @@
+version: "1.0.0"
+description: >-
+  Offline 1901-2099 Chinese lunar calendar, 24 solar terms, stem-branch /
+  zodiac year formatting, traditional festivals, and exact Gregorian JDN math.

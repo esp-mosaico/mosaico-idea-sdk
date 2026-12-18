@@ -1,0 +1,22 @@
+{
+ "fragment": "gate_backdrop",
+ "note": "The chrome gate's backdrop (tools/gsp_chrome_gate.py), linked below the system scene (UNDERLAY): two bands of eight 60 px solid colour bars, behind the toast's slot (y 56..151) and behind the dots and the home bar (y 424..479), so that translucent chrome blends over colours as well as black.",
+ "objects": [
+  {"type": "rect", "x": 0, "y": 56, "w": 60, "h": 96, "bg_color": "#FF0000"},
+  {"type": "rect", "x": 60, "y": 56, "w": 60, "h": 96, "bg_color": "#00FF00"},
+  {"type": "rect", "x": 120, "y": 56, "w": 60, "h": 96, "bg_color": "#0000FF"},
+  {"type": "rect", "x": 180, "y": 56, "w": 60, "h": 96, "bg_color": "#FFFFFF"},
+  {"type": "rect", "x": 240, "y": 56, "w": 60, "h": 96, "bg_color": "#848284"},
+  {"type": "rect", "x": 300, "y": 56, "w": 60, "h": 96, "bg_color": "#FFFF00"},
+  {"type": "rect", "x": 360, "y": 56, "w": 60, "h": 96, "bg_color": "#00FFFF"},
+  {"type": "rect", "x": 420, "y": 56, "w": 60, "h": 96, "bg_color": "#FF00FF"},
+  {"type": "rect", "x": 0, "y": 424, "w": 60, "h": 56, "bg_color": "#FFFFFF"},
+  {"type": "rect", "x": 60, "y": 424, "w": 60, "h": 56, "bg_color": "#848284"},
+  {"type": "rect", "x": 120, "y": 424, "w": 60, "h": 56, "bg_color": "#FFFF00"},
+  {"type": "rect", "x": 180, "y": 424, "w": 60, "h": 56, "bg_color": "#00FFFF"},
+  {"type": "rect", "x": 240, "y": 424, "w": 60, "h": 56, "bg_color": "#FF00FF"},
+  {"type": "rect", "x": 300, "y": 424, "w": 60, "h": 56, "bg_color": "#FF0000"},
+  {"type": "rect", "x": 360, "y": 424, "w": 60, "h": 56, "bg_color": "#00FF00"},
+  {"type": "rect", "x": 420, "y": 424, "w": 60, "h": 56, "bg_color": "#0000FF"}
+ ]
+}

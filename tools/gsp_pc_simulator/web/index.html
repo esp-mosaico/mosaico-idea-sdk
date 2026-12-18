@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title data-i18n="documentTitle">Mosaico · 设备模拟器</title>
+  <link rel="stylesheet" href="/styles.css?v=fixture-2">
+</head>
+<body>
+  <main class="review-shell">
+    <section class="stage" aria-label="Mosaico 设备模拟器" data-i18n-aria="stageLabel">
+      <div class="fixture-viewport">
+        <div class="device-wrap" id="deviceWrap" data-left-board="camera" data-right-board="sensor">
+          <div class="device">
+            <div class="body-shell"></div>
+            <div class="bezel"></div>
+            <div class="screen" id="screen" tabindex="0" aria-label="480×480 显示屏" data-i18n-aria="screenLabel">
+              <img id="frame" alt="Mosaico 当前屏幕" data-i18n-alt="frameAlt" draggable="false">
+              <div class="mirror-layer" id="deviceMirrorFrame" hidden>
+                <canvas id="deviceMirrorCanvas" width="480" height="480" aria-label="设备实时屏幕"></canvas>
+                <div id="deviceMirrorOffline" class="mirror-offline" hidden><strong data-i18n="deviceMirrorOffline">离线</strong><span data-i18n="deviceMirrorOfflineHelp">插入设备才能继续显示</span></div>
+              </div>
+              <div class="glare"></div>
+              <span id="deviceMirrorStatus" class="mirror-status" hidden>设备镜像未连接</span>
+            </div>
+            <button type="button" class="key key-top" data-key="top" aria-label="顶部按键：返回或主页" data-i18n-aria="topKeyAria"><span class="key-face" aria-hidden="true"></span></button>
+            <button type="button" class="key key-bl" data-key="action" aria-label="左侧 Boot 按键" data-i18n-aria="bootKeyAria"><span class="key-face" aria-hidden="true"></span><span class="key-label" aria-hidden="true">Boot</span></button>
+            <button type="button" class="key key-br" data-power="true" aria-label="右侧 Power 按键：接通电源" data-i18n-aria="bottomPowerKeyAria"><span class="key-face" aria-hidden="true"></span><span class="key-label" aria-hidden="true">Power</span></button>
+          </div>
+          <div class="slot-rail slot-rail-left" aria-label="左侧扩展槽位" data-i18n-aria="leftSlotAria">
+            <div class="slot-connector" aria-hidden="true"></div>
+            <div class="slot-card" data-slot-card="left" data-slot-side="left" data-board="camera">
+              <div class="slot-card-head"><span class="slot-side" data-i18n="leftModule">左侧模块</span><span class="slot-label">L</span></div>
+              <div class="module-visual">
+                <span class="slot-pins" aria-hidden="true"></span>
+                <img class="slot-product" data-slot-image="left" data-slot-image-alt="cameraModule" src="/assets/camera-module.png" alt="摄像头模块" draggable="false">
+                <span class="slot-empty" data-slot-empty="left" data-i18n="empty">空</span>
+              </div>
+              <div class="slot-card-foot"><strong data-slot-value="left">相机</strong></div>
+            </div>
+          </div>
+          <div class="slot-rail slot-rail-right" aria-label="右侧扩展槽位" data-i18n-aria="rightSlotAria">
+            <div class="slot-connector" aria-hidden="true"></div>
+            <div class="slot-card" data-slot-card="right" data-slot-side="right" data-board="sensor">
+              <div class="slot-card-head"><span class="slot-side" data-i18n="rightModule">右侧模块</span><span class="slot-label">R</span></div>
+              <div class="module-visual">
+                <span class="slot-pins" aria-hidden="true"></span>
+                <img class="slot-product" data-slot-image="right" data-slot-image-alt="sensorModule" src="/assets/multifunction-module.png" alt="多功能传感器模块" draggable="false">
+                <span class="slot-empty" data-slot-empty="right" data-i18n="empty">空</span>
+              </div>
+              <div class="slot-card-foot"><strong data-slot-value="right">传感器</strong></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <aside class="panel" aria-label="Mosaico 设备模拟器" data-i18n-aria="panelLabel">
+      <header class="review-head">
+        <div class="review-heading">
+          <span class="review-kicker">MOSAICO</span>
+          <strong data-i18n="consoleTitle">设备模拟器</strong>
+          <small data-i18n="consoleSub">实时设备系统场景</small>
+        </div>
+        <div class="review-tools">
+          <div class="locale-switch" role="group" aria-label="界面语言" data-i18n-aria="reviewLanguage">
+            <button type="button" data-review-locale="zh-CN" aria-pressed="true" data-i18n="chinese">中文</button>
+            <button type="button" data-review-locale="en" aria-pressed="false" data-i18n="english">English</button>
+          </div>
+          <div class="locale-switch mirror-switch" role="group" aria-label="显示模式" data-i18n-aria="deviceMirror">
+            <button type="button" data-mirror-mode="sim" class="on" aria-pressed="true" data-i18n="simulatorMode">模拟器</button>
+            <button type="button" data-mirror-mode="device" aria-pressed="false" data-i18n="deviceMode">实时</button>
+          </div>
+        </div>
+      </header>
+
+      <p class="status" id="status">正在启动 Mosaico runtime…</p>
+
+      <section class="pg">
+        <span class="pg-l" data-i18n="displaySize">显示尺寸</span>
+        <div class="seg">
+          <button type="button" data-zoom="pixel" class="on" aria-pressed="true" data-i18n-title="pixelPreviewTitle"><span data-i18n="pixelPreview">像素级预览</span><em data-i18n="pixelPreviewSub">480 px</em></button>
+          <button type="button" data-zoom="real" aria-pressed="false" data-i18n-title="lifeSizeTitle"><span data-i18n="lifeSize">实物尺寸</span><em data-i18n="lifeSizeSub">2.16″ · 可校准</em></button>
+        </div>
+        <details id="sizeCalibration" class="size-calibration" hidden>
+          <summary data-i18n="calibrateSize">校准实物尺寸</summary>
+          <p data-i18n="calibrateHelp">用尺子量下方线段，调整到 38.8 mm，与屏幕可视宽度一致。更换显示器或浏览器缩放后请重新校准。</p>
+          <div class="size-ruler" aria-hidden="true"></div>
+          <input id="sizeCalibrationRange" type="range" min="50" max="200" step="1" value="100" aria-label="实物尺寸校准" data-i18n-aria="calibrateSize">
+          <output id="sizeCalibrationValue" for="sizeCalibrationRange">100%</output>
+        </details>
+      </section>
+
+      <section class="pg" id="frameworkRoutes">
+        <span class="pg-l" data-i18n="goToScreen">跳转屏幕</span>
+        <div class="tabs" id="frameworkTabs">
+          <button type="button" data-route-tab="1" class="on"><span data-i18n="setup">初始设置</span><span class="cnt">0</span></button>
+          <button type="button" data-route-tab="2"><span data-i18n="system">系统</span><span class="cnt">0</span></button>
+          <button type="button" data-route-tab="3"><span data-i18n="claw">CLAW</span><span class="cnt">0</span></button>
+          <button type="button" data-route-tab="4"><span data-i18n="boards">扩展板</span><span class="cnt">0</span></button>
+          <button type="button" data-route-tab="5"><span data-i18n="sysApps">系统应用</span><span class="cnt">0</span></button>
+        </div>
+        <div class="tab-b on" id="nav1"></div><div class="tab-b" id="nav2"></div><div class="tab-b" id="nav3"></div><div class="tab-b" id="nav4"></div><div class="tab-b" id="nav5"></div>
+      </section>
+
+      <section class="pg" id="productRoutes" hidden>
+        <span class="pg-l" data-i18n="extensions">产品扩展</span>
+        <div class="tab-b on" id="productNav"></div>
+      </section>
+
+      <section class="pg">
+        <span class="pg-l" data-i18n="insertBoard">插入扩展板</span>
+        <div class="hw">
+          <select id="boardSel" aria-label="扩展板类型" data-i18n-aria="boardSelectLabel">
+            <option value="camera" data-board-option="camera">摄像头模块</option>
+            <option value="sensor" data-board-option="sensor">多功能模块</option>
+            <option value="empty" data-board-option="empty">空</option>
+          </select>
+          <button type="button" data-action="insertL" data-i18n="left">◀ 左侧</button>
+          <button type="button" data-action="insertR" data-i18n="right">右侧 ▶</button>
+          <button type="button" data-action="clearSlots" data-i18n="eject">弹出</button>
+        </div>
+      </section>
+
+      <section class="pg">
+        <span class="pg-l"><span data-i18n="deviceEvents">外界事件</span><em data-i18n="deviceEventsSub">充电 · 通知</em></span>
+        <div class="hw event-row">
+          <button type="button" data-action="powerIn" data-i18n="plugIn">⚡ 接通电源</button>
+          <button type="button" data-action="powerOut" data-i18n="unplug">拔出电源</button>
+          <button type="button" data-action="notify" data-i18n="simNotify">收到通知</button>
+        </div>
+        <output class="event-status" id="eventStatus" aria-live="polite" data-i18n="eventIdle">点击按钮注入外界事件</output>
+      </section>
+
+      <section class="pg">
+        <span class="pg-l"><span data-i18n="statusBar">状态栏</span><em data-i18n="statusBarSub">高亮表示断开</em></span>
+        <div class="chips">
+          <button type="button" data-stc="cloud" data-action="stCloud" data-i18n="cloudOffline">云服务离线</button>
+          <button type="button" data-stc="wifi" data-action="stWifi" data-i18n="wifiOffline">Wi-Fi 离线</button>
+        </div>
+        <div class="chips">
+          <button type="button" data-batt="100" data-action="batt100" data-i18n="battery100">电量 100%</button>
+          <button type="button" data-batt="55" data-action="batt55">55%</button>
+          <button type="button" data-batt="30" data-action="batt30">30%</button>
+          <button type="button" data-batt="8" data-action="batt8">8%</button>
+          <button type="button" data-stc="chg" data-action="battChg" data-i18n="charging">⚡ 充电中</button>
+        </div>
+      </section>
+
+      <section class="pg capture-tools">
+        <span class="pg-l"><span data-i18n="screenshot">480×480 内屏截图</span><em data-i18n="screenshotSub">PNG · DPR 1</em></span>
+        <output class="api-url" id="captureApi" aria-live="polite"></output>
+        <div class="capture-actions">
+          <button type="button" class="capture-primary" data-capture-action="download" data-i18n="downloadCurrent">下载当前内屏</button>
+          <button type="button" data-capture-action="copy" data-i18n="copyApi">复制 API 地址</button>
+        </div>
+        <p class="capture-help" data-i18n="screenshotHelp">当前 PNG 来自真实 Mosaico runtime；每次捕获保持 480×480 坐标空间。</p>
+        <p class="capture-status" id="captureStatus" aria-live="polite"></p>
+      </section>
+
+      <section class="pg">
+        <span class="pg-l" data-i18n="reset">重置</span>
+        <button type="button" class="wide" data-action="restart" data-i18n="restart">↻ 从首次设置重新开始</button>
+      </section>
+
+      <section class="pg diagnostics">
+        <span class="pg-l" data-i18n="runtime">运行时</span>
+        <pre id="events">正在等待运行时事件…</pre>
+      </section>
+    </aside>
+
+    <footer class="foot">
+      <div class="stage-hint" data-i18n="stageHint">在 设备屏幕上拖拽或点击交互；左侧摄像头和右侧多功能模块为真实扩展板素材 · 顶部按键为返回，底部按键分别为 Boot / Power</div>
+      <div class="fontbar"><span class="fb-t" data-i18n="rendererNote">渲染器</span><span class="font-ok">● Mosaico</span><span id="fontFound" data-i18n="runtimeSource">真实 Mosaico runtime / 480×480</span></div>
+    </footer>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>

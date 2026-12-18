@@ -1,0 +1,90 @@
+{
+  "schema_version": 1,
+  "baseline": {
+    "compatibility": ">=0.9.0",
+    "revision": 1,
+    "scaffold_revision": 5
+  },
+  "product": {
+    "id": "product-template",
+    "version": "3.1.0",
+    "name": {
+      "zh": "新产品",
+      "en": "New Product"
+    }
+  },
+  "adapter": {
+    "abi_version": 3,
+    "source": "main/product_content_adapter.c",
+    "header": "main/product_content_adapter.h",
+    "getter": "product_content_adapter_get",
+    "descriptor_getter": "product_descriptor_get",
+    "board_config_getter": "product_board_config_get",
+    "capabilities": [
+      "events",
+      "tap"
+    ]
+  },
+  "chrome_strings": [
+    "home.title",
+    "home.action"
+  ],
+  "build": {
+    "common_sources": [
+      "main/product_board_config.c"
+    ],
+    "firmware_sources": [],
+    "simulator_sources": [],
+    "include_dirs": [],
+    "private_requires": []
+  },
+  "modes": [
+    {
+      "id": "home",
+      "label": {
+        "zh": "主页",
+        "en": "Home"
+      },
+      "styles": [
+        {
+          "id": "default",
+          "label": {
+            "zh": "默认",
+            "en": "Default"
+          }
+        }
+      ]
+    }
+  ],
+  "content": {
+    "copy": "content/copy.json",
+    "layout": "content/layout.json",
+    "assets": []
+  },
+  "resources": {
+    "budgets": {
+      "firmware_flash_bytes": 7340032,
+      "internal_ram_bytes": 278528,
+      "psram_bytes": 4194304,
+      "asset_flash_bytes": 1048576
+    },
+    "estimates": {
+      "firmware_flash_bytes": 3145728,
+      "internal_ram_bytes": 266240,
+      "psram_bytes": 2097152,
+      "asset_flash_bytes": 1
+    }
+  },
+  "ui": {
+    "gsp": {
+      "namespace": "template",
+      "fragments": [
+        "ui/home.json"
+      ],
+      "budgets": {
+        "font_bytes": 262144,
+        "tile_bytes": 65536
+      }
+    }
+  }
+}

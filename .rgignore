@@ -1,0 +1,9 @@
+# Keep default searches on maintained source. Search these paths explicitly
+# with rg --no-ignore when reviewing generated output or dependencies.
+/third_party/
+/vendor/
+/parity/*_baseline.json
+/components/mosaico_core/src/ui/mosaico_ui_cue_assets.inc
+/tools/testdata/gsp_fonts/gen/
+dependencies.lock
+*.log

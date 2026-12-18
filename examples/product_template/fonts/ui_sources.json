@@ -1,0 +1,8 @@
+{
+  "_comment": "Which C/C++ source, header or include files hold text that reaches a label. The framework enforces this (tools/verify_product_ui_font_coverage.py); the split is yours. A file with Chinese literals in NEITHER list is an error — that check is the point of the file, and it is what catches a glyph that only renders today because some unrelated copy string happens to carry it.",
+  "rendered": [
+    "main/product_content_adapter.c"
+  ],
+  "not_rendered": {},
+  "scan_dirs": ["src", "main", "host"]
+}

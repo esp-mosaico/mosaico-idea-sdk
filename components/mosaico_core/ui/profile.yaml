@@ -1,0 +1,9 @@
+# gspc target profile of the framework's GSP bundle. The device build and the
+# PC backend compile with this same profile, so one bundle serves both and the
+# simulator shows the device's resource formats and tile geometry (as the
+# esp-mosaico-utils Recovery's ui/profile.yaml does). gspc 0.5.0 takes either
+# a profile or --platform-soc, not both.
+name: mosaico_rgb565
+pixel_format: rgb565
+resource_alignment: 64
+stride_alignment: 64

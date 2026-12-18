@@ -1,0 +1,112 @@
+stages:
+  - acceptance
+
+workflow:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS && $CI_COMMIT_BRANCH != $CI_DEFAULT_BRANCH && $MOSAICO_FULL_CI != "1"'
+      when: never
+    - if: '$MOSAICO_FULL_CI == "1" || $CI_PIPELINE_SOURCE == "merge_request_event" || $CI_PIPELINE_SOURCE == "schedule" || $CI_COMMIT_TAG || $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+      variables:
+        MOSAICO_CI_TIER: full
+    - when: always
+      variables:
+        MOSAICO_CI_TIER: workflow
+
+default:
+  # Multi-architecture manifest; the GSP binary lock requires an amd64 runner.
+  image:
+    name: ubuntu@sha256:68ee22004a9109b44973313b02ff7b1de250f1de0f5ecb628d73f579aaff33ac
+    entrypoint: [""]
+  tags: [build]
+  interruptible: true
+  cache:
+    key:
+      files:
+        - tools/gsp_tools.lock.json
+        - tools/ci/requirements.txt
+      prefix: linux-amd64-v1
+    paths:
+      - .cache/ci/
+  artifacts:
+    when: always
+    expire_in: 14 days
+    paths:
+      - .codex-runs/
+
+variables:
+  GIT_SUBMODULE_STRATEGY: none
+  PYTHONUNBUFFERED: "1"
+
+.full-acceptance:
+  rules:
+    - if: '$MOSAICO_CI_TIER == "full"'
+  before_script:
+    - source tools/ci/bootstrap.sh
+
+# Feature-branch iteration verifies workflow contracts without fetching IDF,
+# SDKs, toolchains or the multi-GB acceptance cache. It is not firmware/UI proof.
+workflow-checks:
+  stage: acceptance
+  timeout: 10m
+  cache: []
+  rules:
+    - if: '$MOSAICO_CI_TIER == "workflow"'
+  before_script:
+    - apt-get update -qq
+    - apt-get install -y --no-install-recommends python3 git cmake build-essential
+  script:
+    - python3 tools/ci/run.py workflow
+
+host-tests:
+  extends: .full-acceptance
+  stage: acceptance
+  timeout: 45m
+  script:
+    - python tools/ci/run.py host
+  artifacts:
+    when: always
+    expire_in: 14 days
+    paths:
+      - .codex-runs/
+    reports:
+      junit: .codex-runs/development/*/ctest.xml
+
+firmware:
+  extends: .full-acceptance
+  stage: acceptance
+  timeout: 60m
+  script:
+    - python tools/ci/run.py firmware
+  artifacts:
+    when: always
+    expire_in: 14 days
+    paths:
+      - .codex-runs/
+      - build-ci-firmware/esp_mosaico.bin
+      - build-ci-firmware/esp_mosaico.elf
+      - build-ci-firmware/esp_mosaico.map
+      - build-ci-firmware/sdkconfig
+      - examples/product_template/build-ci-firmware/mosaico_product_template.bin
+      - examples/product_template/build-ci-firmware/mosaico_product_template.elf
+      - examples/product_template/build-ci-firmware/mosaico_product_template.map
+      - examples/product_template/build-ci-firmware/sdkconfig
+
+# The owner selected the current framework reference. Full native state/input/
+# transition contracts are strict; the complete historical LVGL failure report
+# remains an advisory artifact, without approving historical deviations.
+framework-ui:
+  extends: .full-acceptance
+  stage: acceptance
+  timeout: 60m
+  script:
+    - python tools/ci/run.py parity
+  artifacts:
+    when: always
+    expire_in: 14 days
+    paths:
+      # Keep reviewable evidence without archiving every intermediate raw frame.
+      - .codex-runs/ci-parity-inputs.json
+      - .codex-runs/ci-framework-ui/**/*.json
+      - .codex-runs/ci-framework-ui/**/*.log
+      - .codex-runs/ci-framework-ui/**/*.txt
+      - .codex-runs/ci-framework-ui/**/*.png

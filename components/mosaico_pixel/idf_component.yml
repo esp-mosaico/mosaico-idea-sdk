@@ -1,0 +1,5 @@
+version: "2.0.0"
+description: >-
+  RGB565 pixel primitives for hand-written scene renderers: ordered dither,
+  rounding pack, zero-filling unpack and the two alpha blends. Carries the
+  three invariants that were each shipped broken once.

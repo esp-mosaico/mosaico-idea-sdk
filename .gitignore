@@ -1,0 +1,34 @@
+build/
+build-*/
+build.*/
+managed_components/
+dependencies.lock
+!/dependencies.lock
+!/examples/product_template/dependencies.lock
+sdkconfig
+sdkconfig.old
+.DS_Store
+.cache/
+.codex-runs
+.claude/worktrees/
+Environment
+__pycache__/
+.venv/
+*.py[cod]
+
+# ESP-IDF's esptool_py_flash_to_partition() stages a *_flashed.bin beside the
+# image it flashes. For mosaico_fonts that lands inside this repository, so a
+# product that flashes its firmware would dirty its pinned baseline tree and
+# then fail verify_product_baseline.py's clean-tree check.
+*_flashed.bin
+
+# Tool caches that self-write their own .gitignore (or, for .benchmarks, do not).
+# Listing them here keeps the working tree clean regardless of tool version.
+.benchmarks/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+
+# Runtime state and captures produced by the local GSP simulator.
+sim/run/*
+!sim/run/test_baseline.sh

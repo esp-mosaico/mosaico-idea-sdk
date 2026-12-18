@@ -1,0 +1,6 @@
+version: "1.1.0"
+description: >-
+  Baseline JFIF RGB565 JPEG codec: zero-allocation YCbCr 4:2:0 encoder (AAN 8x8
+  FDCT) plus cross-platform Baseline JPEG-to-RGB565 decoder (ESP32-S31 Silicon
+  Mask ROM tjpgd in 4 KiB PSRAM work pool on firmware; zero-dependency C11
+  Baseline SOF0 decoder on host).

@@ -1,0 +1,192 @@
+menu "Mosaico XiaoZhi voice"
+
+config MOSAICO_XIAOZHI_ENABLE
+    bool "Enable XiaoZhi push-to-talk"
+    default y
+
+choice MOSAICO_VOICE_EXPERIMENT
+    prompt "Voice A/B test (one variable at a time)"
+    depends on MOSAICO_XIAOZHI_ENABLE
+    default MOSAICO_VOICE_BASELINE
+    config MOSAICO_VOICE_BASELINE
+        bool "Qualified baseline"
+    config MOSAICO_VOICE_OPUS_DTX
+        bool "Encoder DTX"
+    config MOSAICO_VOICE_OPUS_VBR
+        bool "Encoder VBR"
+    config MOSAICO_VOICE_PREBUFFER_TWO
+        bool "Two-packet prebuffer"
+    config MOSAICO_VOICE_DECODE_24K
+        bool "24 kHz Opus decoder with 16 kHz output"
+    config MOSAICO_VOICE_SHORT_FOLLOWUP
+        bool "704 ms follow-up qualification (use sdkconfig.followup.defaults)"
+endchoice
+
+config MOSAICO_VOICE_WARM_SESSION_SECONDS
+    int "Idle warm audio-session window (seconds, 0 disables)"
+    range 0 120
+    default 30
+    depends on MOSAICO_XIAOZHI_ENABLE
+    help
+        After the XiaoZhi transport connects, open one audio session so the
+        server hello, UDP media channel and session key are already
+        negotiated when the first turn starts. If no turn uses the session
+        within this window it is closed and the device returns to
+        transport-only idle; expiry never re-arms it, so steady-state idle
+        traffic is unchanged. 0 keeps the on-demand-only lifecycle.
+
+config MOSAICO_XIAOZHI_PREFER_WEBSOCKET
+    bool "Prefer WebSocket when the server offers both transports"
+    default n
+    depends on MOSAICO_XIAOZHI_ENABLE
+    help
+        This is a diagnostic fallback. The XiaoZhi WebSocket service reclaims
+        idle sessions periodically, which creates visible reconnect windows.
+        Keep this disabled for the production voice path.
+
+config MOSAICO_XIAOZHI_ALLOW_MQTT
+    bool "Enable MQTT control plus UDP audio"
+    default y
+    depends on MOSAICO_XIAOZHI_ENABLE
+    help
+        Prefer the persistent MQTT control channel and UDP audio path when the
+        server offers it, matching the official esp-iot-solution xiaozhi_chat
+        example. WebSocket remains the automatic fallback when MQTT is
+        unavailable.
+
+config MOSAICO_VOICE_TASK_STACK_SIZE
+    int "Voice owner task stack depth"
+    range 16384 32768
+    default 32768
+    depends on MOSAICO_XIAOZHI_ENABLE
+    help
+        The XiaoZhi MCP initialize path, including vision capability parsing,
+        has a substantially deeper call chain than steady-state Opus transport
+        and has been observed to consume almost 24 KiB on Mosaico. The owner
+        stack is allocated from PSRAM, preserving internal SRAM for Wi-Fi, DMA
+        and future recognition while retaining roughly 8 KiB peak headroom.
+
+config MOSAICO_VOICE_TASK_PRIORITY
+    int "Voice owner task priority"
+    range 2 10
+    default 10
+    depends on MOSAICO_XIAOZHI_ENABLE
+
+config MOSAICO_VOICE_TASK_CORE
+    int "Voice owner task core"
+    range 0 1
+    default 1
+    depends on MOSAICO_XIAOZHI_ENABLE
+    help
+        Keep protocol handling and Opus encode off Core 0, which owns the
+        Wi-Fi driver and microphone capture.
+
+config MOSAICO_VOICE_FEEDER_TASK_STACK_SIZE
+    int "Downlink feeder task stack depth"
+    range 8192 49152
+    default 40960
+    depends on MOSAICO_XIAOZHI_ENABLE
+    help
+        The feeder owns Opus decode and blocking speaker writes, following the
+        dedicated audio_feeder architecture used by the official xiaozhi_chat
+        example. The conservative 40 KiB starting point follows its Opus feeder
+        guidance and is allocated from PSRAM; hardware watermark data can later
+        justify reducing it.
+
+config MOSAICO_VOICE_FEEDER_TASK_PRIORITY
+    int "Downlink feeder task priority"
+    range 3 15
+    default 8
+    depends on MOSAICO_XIAOZHI_ENABLE
+    help
+        Keep UDP receive and the protocol owner above the feeder long enough
+        to publish an ordered TTS generation. The feeder remains above AFE and
+        display work, and spends most of each frame blocked in the I2S write.
+
+config MOSAICO_VOICE_FEEDER_TASK_CORE
+    int "Downlink feeder task core"
+    range 0 1
+    default 1
+    depends on MOSAICO_XIAOZHI_ENABLE
+    help
+        Match the official xiaozhi_chat audio feeder placement on Core 1.
+
+config MOSAICO_VOICE_PCM_RING_SECONDS
+    int "PSRAM PCM history capacity (seconds)"
+    range 2 4
+    default 2
+    depends on MOSAICO_XIAOZHI_ENABLE
+    help
+        This is a real-time history ring, not a whole-session recording. Two
+        seconds covers every legal derived pre-roll (1.472 seconds in the
+        reference follow-up profile) plus bounded scheduling jitter without
+        duplicating the former 10-second board session buffer.
+
+config MOSAICO_VOICE_MAX_PTT_SECONDS
+    int "Maximum transmitted PTT duration (seconds)"
+    range 3 15
+    default 10
+    depends on MOSAICO_XIAOZHI_ENABLE
+
+config MOSAICO_VOICE_SERVER_REALTIME_ENABLE
+    bool "Use XiaoZhi server realtime mode for wake conversations"
+    default y
+    depends on MOSAICO_XIAOZHI_ENABLE && MOSAICO_WAKE_WORD_ENABLE
+    help
+        Send one realtime listen/start when a wake-initiated audio session
+        begins and preserve its 60 ms Opus cadence. During accepted TTS,
+        playback drain and post-response follow-up wait, the media guard sends
+        zero PCM. Only the wake pipeline's generation-fenced quiet-then-speech
+        gate may admit clamped post-AEC PCM on that same lease until its local
+        endpoint and post-roll; response drain or quiet alone never opens the
+        uplink. Server VAD still owns cloud turn boundaries, and the local gate
+        does not restart the lease or its hard deadline. Physical push-to-talk
+        remains a discrete manual session. The session summary reports
+        zero-filled guarded frames and admitted same-lease speech intervals.
+
+config MOSAICO_VOICE_RX_QUEUE_PACKETS
+    int "PSRAM incoming Opus packet queue depth"
+    range 8 96
+    default 20
+    depends on MOSAICO_XIAOZHI_ENABLE
+    help
+        Twenty 60 ms slots cover a full 16-packet lwIP UDP mailbox burst while
+        the feeder owns up to three prebuffer or playback slots, with one slot
+        of scheduling margin. A substantially deeper queue would mask a slow
+        playback path as multi-second conversation latency instead of fixing
+        it. Opus payload storage remains in PSRAM; the two small hot index
+        queues use internal SRAM.
+
+config MOSAICO_VOICE_WS_SEND_TIMEOUT_MS
+    int "Maximum XiaoZhi WebSocket send wait (ms)"
+    range 100 5000
+    default 1500
+    depends on MOSAICO_XIAOZHI_ENABLE
+    help
+        The pinned upstream passes portMAX_DELAY to WebSocket writes. Mosaico
+        wraps its text/binary send entry points so a broken connection cannot
+        indefinitely prevent PTT release or factory-reset shutdown. Allow
+        enough time for Wi-Fi power-save and guest-network scheduling jitter.
+
+config MOSAICO_VOICE_WS_NETWORK_TIMEOUT_MS
+    int "Maximum XiaoZhi WebSocket network operation wait (ms)"
+    range 1000 10000
+    default 5000
+    depends on MOSAICO_XIAOZHI_ENABLE
+    help
+        The upstream WebSocket configuration otherwise inherits a 10-second
+        transport timeout. This bounds individual connect/TLS operations; DNS
+        resolution and a complete reconnect lifecycle may still take longer.
+
+config MOSAICO_VOICE_WS_RECONNECT_TIMEOUT_MS
+    int "XiaoZhi WebSocket reconnect delay (ms)"
+    range 250 5000
+    default 500
+    depends on MOSAICO_XIAOZHI_ENABLE
+    help
+        The XiaoZhi service periodically reclaims idle WebSocket sessions.
+        Keep the retry delay short enough that a physical push-to-talk press
+        rarely overlaps the reconnect window. TLS handshake time still gives
+        failed networks a natural bounded backoff.
+
+endmenu

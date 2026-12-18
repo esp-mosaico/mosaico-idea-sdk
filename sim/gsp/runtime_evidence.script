@@ -1,0 +1,107 @@
+# The placeholder product has three modes. Wi-Fi and AI start online.
+
+mark boot directly to the product home
+boot 1
+capture boot_start
+wait 400
+capture home_after_boot
+# The progressive hint (dots and home bar) fades after 3 s.
+wait 3500
+capture home_idle
+
+mark a swipe from the Home page to the next placeholder page
+film swipe_next 30
+swipe 380 240 110 240 9 15
+wait 500
+cut
+capture page1_settled
+
+mark a pull from the top edge opens the control centre
+film pull_open 30
+swipe 240 4 240 340 10 15
+wait 500
+cut
+capture panel_main
+
+mark the Settings button shows its page over the drawer, closed and hidden
+film push_settings 30
+down 396 426
+wait 70
+up 396 426
+wait 600
+cut
+capture panel_settings
+
+mark a stroke up the Settings list scrolls it to its end: Factory reset shows whole
+film scroll_settings 30
+swipe 240 400 240 200 10 15
+wait 600
+cut
+capture panel_settings_scrolled
+
+mark a stroke across the page and a pull from the top edge change nothing
+swipe 400 300 80 300 10 15
+wait 600
+swipe 240 4 240 340 10 15
+wait 600
+capture panel_settings_after_strokes
+
+mark the Factory reset row, reached by scrolling, shows its page
+down 240 415
+wait 70
+up 240 415
+wait 600
+capture panel_reset
+
+mark Back returns to the list where it was, then to the main page
+down 42 80
+wait 70
+up 42 80
+wait 600
+capture panel_settings_back
+film pop_settings 30
+down 42 80
+wait 70
+up 42 80
+wait 600
+cut
+capture panel_main_again
+
+mark a pull up closes the control centre
+film pull_close 30
+swipe 240 360 240 20 10 15
+wait 500
+cut
+capture page1_after_close
+
+mark the lock key closes the control centre from a detail page
+swipe 240 4 240 340 10 15
+wait 500
+down 396 426
+wait 70
+up 396 426
+wait 600
+capture panel_settings_again
+film key_close_detail 30
+click 0
+wait 1200
+cut
+capture page1_after_key_close
+
+mark the lock key: a click goes back one level, to the Home page
+film key_back 30
+click 0
+wait 1200
+cut
+capture home_after_key
+
+mark to the next page again, then the Home gesture from the bottom bar
+swipe 380 240 110 240 9 15
+wait 600
+capture page1_again
+film home_gesture 30
+swipe 240 472 240 330 8 15
+wait 900
+cut
+capture home_after_gesture
+wait 200

@@ -1,0 +1,2 @@
+# Bench only. Use with the camera and voiceperf profiles.
+CONFIG_MOSAICO_BOARD_DEV_CAMERA_TEST=y

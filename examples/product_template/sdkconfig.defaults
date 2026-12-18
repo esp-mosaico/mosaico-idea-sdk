@@ -1,0 +1,4 @@
+# Product-owned partition selection. Board, recovery, USB, rollback and crash
+# settings are inherited from the framework's sdkconfig.mosaico.defaults.
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"

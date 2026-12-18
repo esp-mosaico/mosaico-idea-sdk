@@ -1,0 +1,99 @@
+{
+ "fragment": "bars",
+ "note": "Colour bars under translucent bands at opacities 51..240: the blend.",
+ "objects": [
+  {
+   "type": "rect",
+   "x": 0,
+   "y": 0,
+   "w": 80,
+   "h": 120,
+   "bg_color": "#FF0000"
+  },
+  {
+   "type": "rect",
+   "x": 80,
+   "y": 0,
+   "w": 80,
+   "h": 120,
+   "bg_color": "#00FF00"
+  },
+  {
+   "type": "rect",
+   "x": 160,
+   "y": 0,
+   "w": 80,
+   "h": 120,
+   "bg_color": "#0000FF"
+  },
+  {
+   "type": "rect",
+   "x": 240,
+   "y": 0,
+   "w": 80,
+   "h": 120,
+   "bg_color": "#FFFFFF"
+  },
+  {
+   "type": "rect",
+   "x": 320,
+   "y": 0,
+   "w": 80,
+   "h": 120,
+   "bg_color": "#848284"
+  },
+  {
+   "type": "rect",
+   "x": 400,
+   "y": 0,
+   "w": 80,
+   "h": 120,
+   "bg_color": "#FFA231"
+  },
+  {
+   "type": "rect",
+   "x": 0,
+   "y": 6,
+   "w": 480,
+   "h": 16,
+   "bg_color": "#000000",
+   "opacity": 51
+  },
+  {
+   "type": "rect",
+   "x": 0,
+   "y": 30,
+   "w": 480,
+   "h": 16,
+   "bg_color": "#FFFFFF",
+   "opacity": 102
+  },
+  {
+   "type": "rect",
+   "x": 0,
+   "y": 54,
+   "w": 480,
+   "h": 16,
+   "bg_color": "#000000",
+   "opacity": 153
+  },
+  {
+   "type": "rect",
+   "x": 0,
+   "y": 78,
+   "w": 480,
+   "h": 16,
+   "bg_color": "#FFFFFF",
+   "opacity": 204
+  },
+  {
+   "type": "rect",
+   "x": 0,
+   "y": 102,
+   "w": 480,
+   "h": 16,
+   "bg_color": "#000000",
+   "opacity": 240
+  }
+ ]
+}

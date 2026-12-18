@@ -1,0 +1,158 @@
+menu "Mosaico board framework"
+
+config MOSAICO_VOICE_NOTIFY
+    bool "Idle-only XiaoZhi HTTPS voice notifications"
+    depends on MOSAICO_XIAOZHI_ENABLE
+    default y
+
+config MOSAICO_NOTIFY_DOMAIN
+    string "Trusted HTTPS notification domain (includes subdomains)"
+    depends on MOSAICO_VOICE_NOTIFY
+    default "xiaozhi.me"
+    help
+        Use the lowercase DNS suffix of the trusted media CDN, without a
+        scheme or slash. Redirects, userinfo and non-standard ports are rejected.
+
+config MOSAICO_CAMERA_MCP
+    bool "CameraBoard vision tools (left slot, boot detection only)"
+    # Keep this manifest selector in sdkconfig.json even on voice-free builds.
+    # CMake enforces the voice and GPIO33 transport requirements.
+    default n
+    help
+        Use sdkconfig.camera.defaults to include both DVP sensor drivers.
+        Requires a fresh action-key confirmation for every photo.
+
+config MOSAICO_BOARD_DEV_CAMERA_TEST
+    bool "Camera bench with isolated capture and synthetic upload"
+    depends on MOSAICO_CAMERA_MCP && MOSAICO_BOARD_PERF_TELEMETRY
+    default n
+    help
+        Only on the bench. An explicit photo request tests the sensor and
+        encoder locally. The upload can only use generated color bars.
+        Reinstall the regular build for action-key-confirmed visual Q&A.
+
+choice MOSAICO_SEARCH_PROVIDER
+    prompt "XiaoZhi web search"
+    default MOSAICO_SEARCH_CLOUD
+    config MOSAICO_SEARCH_CLOUD
+        bool "Agent-side MCP bridge (no device credentials)"
+    config MOSAICO_SEARCH_TAVILY
+        bool "Direct Tavily HTTPS with an NVS key"
+    config MOSAICO_SEARCH_FIRECRAWL
+        bool "Direct Firecrawl HTTPS with an NVS key"
+endchoice
+
+config MOSAICO_AUTOMATIONS
+    bool "Local automation rules with two XiaoZhi MCP tools"
+    default y
+    help
+        Keep up to 32 user-defined rules in the board NVS. Rules run in
+        the existing render pump, including while offline. No rule is
+        installed by default. Disable to omit this engine and its tools.
+
+config MOSAICO_DEVICE_MCP
+    bool "Expose device status, volume and brightness MCP tools"
+    default y
+    help
+        Disable if the product already registers these names.
+
+config MOSAICO_SYSTEM_SCHEDULER
+    bool "Expose built-in system timer and reminder MCP tools"
+    default y
+    help
+        Register self.reminder.* and self.timer.* for every XiaoZhi product.
+        Products that still supply legacy tools with these names can disable
+        registration until they migrate to the shared scheduler API.
+
+config MOSAICO_BOARD_DIRECT_USB_CONSOLE
+    bool "USB CDC console for direct serial products"
+    depends on !ESP_IRIS_ENABLE
+    select TINYUSB_CDC_ENABLED
+    default n
+    help
+        Own the native USB PHY through ESP-IDF TinyUSB when ESP-Iris is absent.
+        The framework start owner initializes it; no GPIO remapping is needed.
+
+config MOSAICO_BOARD_DIRECT_USB_AUTO_DOWNLOAD
+    bool "Support esptool CDC reset and ROM download"
+    depends on MOSAICO_BOARD_DIRECT_USB_CONSOLE
+    default y
+
+
+config MOSAICO_BOARD_PERF_TELEMETRY
+    bool "Collect non-visual performance telemetry"
+    default n
+    help
+        Opt-in diagnostics (sdkconfig.perf.defaults): GSP's rendered
+        frames per second every 5 s, and the memory report (the internal heap
+        after each start-up step, then the heaps and every task's stack as
+        "MEM ..." lines).
+
+config MOSAICO_BOARD_GSP_DRAWBUF_LINES
+    int "GSP compose draw buffer height (lines)"
+    default 16
+    range 4 64
+    help
+        Number of scan lines in each internal GSP partition buffer. Smaller
+        values reduce the internal DMA-capable working set; larger values can
+        reduce partition scheduling overhead. Keep the product default at 16
+        until the target panel has been measured.
+
+config MOSAICO_BOARD_GSP_TE_COMPOSE_BUFFERS
+    int "GSP TE compose buffer count"
+    default 2
+    range 1 3
+    help
+        Number of PSRAM-backed compose buffers used by the TE presenter. Two
+        buffers allow rendering to overlap the previous panel transfer. A
+        single buffer saves PSRAM but normally lowers active-frame rate.
+
+config MOSAICO_BOARD_VOICE_HEAP_32K
+    bool "Evaluate a 32 KiB internal allocation reserve for voice"
+    depends on MOSAICO_XIAOZHI_ENABLE && SPIRAM_USE_MALLOC
+    default n
+    help
+        Use the voiceheap overlay to pair this experiment with a 32 KiB
+        capability-constrained pool. Check DMA and general heap minima on
+        hardware with Wi-Fi, camera and audio running.
+
+config MOSAICO_BOARD_DEV_UDP_DROP
+    bool "Simulate a lost first XiaoZhi UDP health probe"
+    depends on MOSAICO_BOARD_PERF_TELEMETRY && MOSAICO_XIAOZHI_ALLOW_MQTT
+    default n
+    help
+        Bench only. Drop the replies to the first negotiated UDP ping and
+        its retries on this device. No change to audio or other sockets.
+        The first warm session should close in about five seconds.
+
+config MOSAICO_BOARD_DEV_MCP_TEST
+    bool "Run a device control replay test after boot"
+    depends on MOSAICO_BOARD_PERF_TELEMETRY && MOSAICO_DEVICE_MCP
+    default n
+    help
+        Development only. Reapply the current volume and brightness on the
+        real UI thread 100 times with immediate duplicate requests. Stop
+        before changing settings if a user has adjusted either value.
+
+config MOSAICO_BOARD_DEV_AUTO_SWIPE_PERF_TEST
+    bool "Run the automatic gesture performance suite after boot"
+    default n
+    depends on MOSAICO_BOARD_PERF_TELEMETRY
+    help
+        Development-only hardware diagnostic. After the normal UI becomes
+        idle, separately inject horizontal navigation, bottom-edge style and
+        top-edge panel round-trip drags, then print measured active FPS for
+        each case. Every gesture returns to its start point before release, so
+        it does not navigate or persist state. Keep this disabled in product
+        builds.
+
+config MOSAICO_WIFI_REALTIME_POWER_POLICY
+    bool "Disable Wi-Fi modem sleep during realtime network activity"
+    default y
+    help
+        Keep the station in its normal minimum-power modem sleep mode while
+        idle, then switch to WIFI_PS_NONE while voice or a product realtime
+        lease is active. This removes DTIM-sized receive latency without
+        permanently increasing power consumption or dynamic allocation.
+
+endmenu

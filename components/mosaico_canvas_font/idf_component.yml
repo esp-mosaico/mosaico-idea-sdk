@@ -1,0 +1,7 @@
+version: "1.0.0"
+description: >-
+  Reentrant UTF-8 2D RGB565 canvas font renderer and layout engine supporting
+  baked A4/RLE-A4 faces, bilinear glyph scaling, automatic ESP-Mosaico system
+  font partition fallback (GFB1 + FreeType OTF PSRAM LRU cache), supplementary
+  A8 glyph tables, ellipsization, O(N) ASCII word wrap with CJK kinsoku rules,
+  and vertical CJK text rendering.

@@ -1,0 +1,293 @@
+CONFIG_IDF_TARGET="esp32s31"
+CONFIG_IDF_EXPERIMENTAL_FEATURES=y
+
+# Normal firmware keeps actionable warnings/errors. The performance overlay
+# enables INFO diagnostics when measuring a device.
+CONFIG_LOG_DEFAULT_LEVEL_WARN=y
+CONFIG_LOG_MAXIMUM_EQUALS_DEFAULT=y
+CONFIG_BOOTLOADER_LOG_LEVEL_WARN=y
+
+# ── Flash: 16MB DIO 80MHz (ESP32-S31-WROOM-3; proven Mosaico field profile) ──
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_ESPTOOLPY_FLASHMODE_DIO=y
+CONFIG_ESPTOOLPY_FLASHFREQ_80M=y
+
+# Performance baseline for the 480x480 display. The S31 runs its default
+# 320 MHz dual-core RISC-V profile.
+CONFIG_COMPILER_OPTIMIZATION_PERF=y
+# The core voltage follows the PVT monitors (ESP-IDF's default, "MUST ENABLE
+# FOR MP"); board_supply.c hands it back to the PMU on every restart.
+CONFIG_ESP_ENABLE_PVT=y
+# Prefer GCC runtime helpers over the ROM RVFPLIB on IDF master. This avoids
+# one compiler-runtime compatibility path; it does not make the prebuilt
+# ESP32-S31 Wi-Fi FIQ safe to use FPU/PIE instructions from an ISR.
+CONFIG_COMPILER_FLOAT_LIB_FROM_GCCLIB=y
+CONFIG_FREERTOS_HZ=1000
+CONFIG_FREERTOS_SUPPORT_STATIC_ALLOCATION=y
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
+
+# ── PSRAM: on-package Octal 250MHz with XIP ──
+# External BSS is not qualified on the pinned S31 IDF: the XIP linker
+# NOLOAD cursor can move backwards. See docs/SRAM-OPTIMIZATION.md for evidence
+# and the isolated test matrix. Use explicit PSRAM allocation meanwhile.
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_SPEED_250M=y
+CONFIG_SPIRAM_XIP_FROM_PSRAM=y
+CONFIG_SPIRAM_MEMTEST=n
+CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=n
+CONFIG_SPIRAM_ALLOW_NOINIT_SEG_EXTERNAL_MEMORY=n
+# Qualify complete callback chains and the actual Flash before changing these.
+CONFIG_FREERTOS_PLACE_TASK_STACKS_IN_EXT_RAM=n
+CONFIG_ESP_EVENT_LOOP_IN_EXT_RAM=n
+CONFIG_SPI_FLASH_AUTO_SUSPEND=n
+# Keep only sub-256-byte generic objects internal so transient TLS/MQTT
+# allocations spill to PSRAM earlier; latency-sensitive audio/Wi-Fi/DMA users
+# continue to request their required capabilities explicitly.
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=256
+CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL=49152
+CONFIG_FREERTOS_TASK_CREATE_ALLOW_EXT_MEM=y
+CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
+CONFIG_NVS_ALLOCATE_CACHE_IN_SPIRAM=y
+
+# mDNS is low-priority discovery work and the component natively supports an
+# external task stack and heap. Keep it out of scarce internal SRAM; the board
+# does not expose an ESP console, so omit the unused mDNS CLI as well.
+CONFIG_MDNS_TASK_CREATE_FROM_SPIRAM=y
+CONFIG_MDNS_TASK_CREATE_FROM_INTERNAL=n
+CONFIG_MDNS_MEMORY_ALLOC_SPIRAM=y
+CONFIG_MDNS_MEMORY_ALLOC_INTERNAL=n
+CONFIG_MDNS_ENABLE_CONSOLE_CLI=n
+
+# XiaoZhi protocol baseline. Persistent MQTT plus UDP avoids repeated TLS
+# setup; keep its short receive task above UI work and off the AFE core.
+CONFIG_XIAOZHI_MCP_WORKER_STACK_SIZE=16384
+CONFIG_XIAOZHI_MCP_STACK_IN_PSRAM=y
+CONFIG_XIAOZHI_INFO_TIMEOUT_MS=5000
+CONFIG_XIAOZHI_SYNC_SYSTEM_TIME_FROM_SERVER=n
+CONFIG_XIAOZHI_AUDIO_TASK_ALLOC_DYNAMIC=y
+CONFIG_XIAOZHI_AUDIO_TASK_ALLOC_STATIC=n
+CONFIG_XIAOZHI_STACK_IN_PSRAM=y
+CONFIG_XIAOZHI_AUDIO_TASK_CORE=1
+CONFIG_XIAOZHI_AUDIO_TASK_PRIORITY=9
+CONFIG_MOSAICO_XIAOZHI_PREFER_WEBSOCKET=n
+CONFIG_MOSAICO_XIAOZHI_ALLOW_MQTT=y
+CONFIG_MOSAICO_VOICE_TASK_STACK_SIZE=32768
+CONFIG_MOSAICO_VOICE_TASK_CORE=1
+CONFIG_MOSAICO_VOICE_TASK_PRIORITY=10
+CONFIG_MOSAICO_VOICE_FEEDER_TASK_STACK_SIZE=40960
+CONFIG_MOSAICO_VOICE_FEEDER_TASK_CORE=1
+CONFIG_MOSAICO_VOICE_FEEDER_TASK_PRIORITY=8
+CONFIG_MOSAICO_VOICE_WS_NETWORK_TIMEOUT_MS=5000
+CONFIG_MOSAICO_VOICE_WS_SEND_TIMEOUT_MS=1500
+CONFIG_MOSAICO_VOICE_WS_RECONNECT_TIMEOUT_MS=500
+CONFIG_MOSAICO_VOICE_RX_QUEUE_PACKETS=20
+CONFIG_MOSAICO_AFE_FETCH_TASK_CORE=1
+CONFIG_MOSAICO_AFE_FETCH_TASK_PRIORITY=6
+
+# Local hands-free wake word. Only the single WakeNet9 "你好小智" model is
+# packed into the model partition. The Mosaico ES8311 stream is processed as
+# MR (single analog microphone + DAC loopback reference) by the full-duplex AFE
+# with AEC and VAD. Post-AEC AGC stays off so reply residuals are not amplified.
+CONFIG_MODEL_IN_FLASH=y
+CONFIG_SR_WN_WN9_NIHAOXIAOZHI_TTS=y
+CONFIG_SR_MN_CN_NONE=y
+CONFIG_SR_MN_EN_NONE=y
+CONFIG_SR_NSN_WEBRTC=y
+CONFIG_SR_VADN_WEBRTC=y
+CONFIG_MOSAICO_WAKE_WORD_ENABLE=y
+CONFIG_MOSAICO_WAKE_WORD_KEYWORD="nihaoxiaozhi"
+CONFIG_MOSAICO_WAKE_WORD_LABEL="你好小智"
+CONFIG_MOSAICO_AFE_HIGH_PERF=y
+CONFIG_MOSAICO_AFE_FETCH_TASK_STACK_SIZE=4096
+# Arbitrary speech over TTS is not release-qualified for this enclosure. Keep
+# the detector settings available for opt-in experiments, while the shipped
+# profile uses WakeNet/key interruption and the local quiet-then-speech gate
+# for generation-fenced post-TTS realtime follow-up.
+CONFIG_MOSAICO_WAKE_SPEECH_BARGE_ENABLE=n
+CONFIG_MOSAICO_WAKE_BARGE_CORRELATION_TELEMETRY=n
+CONFIG_MOSAICO_WAKE_BARGE_WARMUP_MS=512
+CONFIG_MOSAICO_WAKE_BARGE_MIN_SPEECH_MS=256
+CONFIG_MOSAICO_WAKE_BARGE_MAX_GAP_MS=96
+CONFIG_MOSAICO_WAKE_BARGE_ABS_LEVEL=128
+CONFIG_MOSAICO_WAKE_BARGE_ECHO_MARGIN=1
+CONFIG_MOSAICO_WAKE_PASSIVE_FOLLOWUP_ENABLE=y
+CONFIG_MOSAICO_WAKE_FOLLOWUP_TIMEOUT_MS=10000
+CONFIG_MOSAICO_WAKE_FOLLOWUP_QUIET_MS=512
+CONFIG_MOSAICO_WAKE_FOLLOWUP_QUIET_MAX_LEVEL=48
+CONFIG_MOSAICO_WAKE_FOLLOWUP_ABS_LEVEL=64
+CONFIG_MOSAICO_WAKE_FOLLOWUP_MIN_SPEECH_MS=960
+CONFIG_MOSAICO_WAKE_FOLLOWUP_MIN_ENERGETIC_MS=480
+CONFIG_MOSAICO_WAKE_FOLLOWUP_MAX_GAP_MS=160
+CONFIG_MOSAICO_WAKE_FOLLOWUP_TUNING_TELEMETRY=n
+CONFIG_MOSAICO_WAKE_CONTINUOUS_SESSION_MAX_SECONDS=180
+CONFIG_MOSAICO_VOICE_SERVER_REALTIME_ENABLE=y
+
+# TLS buffers are transient and large; do not consume the internal heap kept
+# for display DMA, Wi-Fi static buffers, and future recognition tasks.
+CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
+CONFIG_MBEDTLS_INTERNAL_MEM_ALLOC=n
+CONFIG_MBEDTLS_DYNAMIC_BUFFER=y
+CONFIG_MBEDTLS_SSL_KEEP_PEER_CERTIFICATE=n
+
+# ESP32-S31 exposes separate host-compatibility and remote-radio Wi-Fi
+# namespaces. Keep the exact hardware-qualified split below: the host side
+# uses twenty static TX buffers and dynamic RX management buffers, while the
+# remote radio uses sixteen static TX buffers, static RX management buffers,
+# and bidirectional AMPDU. Both sides retain thirty-two cached TX packets.
+CONFIG_MOSAICO_WIFI_REALTIME_POWER_POLICY=y
+CONFIG_ESP_WIFI_NVS_ENABLED=y
+CONFIG_ESP_WIFI_SOFTAP_SUPPORT=y
+CONFIG_ESP_WIFI_AMPDU_TX_ENABLED=y
+CONFIG_ESP_WIFI_TX_BA_WIN=6
+CONFIG_ESP_WIFI_AMPDU_RX_ENABLED=n
+CONFIG_ESP_WIFI_IRAM_OPT=n
+CONFIG_ESP_WIFI_RX_IRAM_OPT=n
+CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=16
+CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=32
+CONFIG_ESP_WIFI_STATIC_TX_BUFFER=y
+CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER=n
+CONFIG_ESP_WIFI_STATIC_TX_BUFFER_NUM=20
+CONFIG_ESP_WIFI_CACHE_TX_BUFFER_NUM=32
+CONFIG_ESP_WIFI_MGMT_SBUF_NUM=8
+CONFIG_ESP_WIFI_DYNAMIC_RX_MGMT_BUFFER=y
+CONFIG_ESP_WIFI_STATIC_RX_MGMT_BUFFER=n
+# The WIFI_RMT namespace configures the effective remote radio. Do not
+# normalize these values to the host compatibility profile: both namespaces
+# are independently checked against the hardware-tested generated header.
+CONFIG_WIFI_RMT_NVS_ENABLED=y
+CONFIG_WIFI_RMT_SOFTAP_SUPPORT=y
+CONFIG_WIFI_RMT_STATIC_RX_BUFFER_NUM=16
+CONFIG_WIFI_RMT_DYNAMIC_RX_BUFFER_NUM=32
+CONFIG_WIFI_RMT_STATIC_TX_BUFFER=y
+CONFIG_WIFI_RMT_DYNAMIC_TX_BUFFER=n
+CONFIG_WIFI_RMT_STATIC_TX_BUFFER_NUM=16
+CONFIG_WIFI_RMT_CACHE_TX_BUFFER_NUM=32
+CONFIG_WIFI_RMT_MGMT_SBUF_NUM=32
+CONFIG_WIFI_RMT_DYNAMIC_RX_MGMT_BUFFER=n
+CONFIG_WIFI_RMT_STATIC_RX_MGMT_BUFFER=y
+CONFIG_WIFI_RMT_AMPDU_TX_ENABLED=y
+CONFIG_WIFI_RMT_TX_BA_WIN=6
+CONFIG_WIFI_RMT_AMPDU_RX_ENABLED=y
+CONFIG_WIFI_RMT_RX_BA_WIN=16
+CONFIG_WIFI_RMT_IRAM_OPT=y
+CONFIG_WIFI_RMT_RX_IRAM_OPT=y
+# Provisioning requires the lwIP DHCP server in addition to both host and
+# remote-radio SoftAP support.
+CONFIG_LWIP_DHCPS=y
+CONFIG_LWIP_IPV4=y
+CONFIG_LWIP_IPV6=n
+CONFIG_LWIP_UDP_RECVMBOX_SIZE=16
+CONFIG_ESP_SYSTEM_EVENT_TASK_STACK_SIZE=4096
+
+# Mosaico Framework does not expose Bluetooth. Keep it out of the runtime and fail
+# verification if a future dependency silently enables a host/controller.
+CONFIG_BT_ENABLED=n
+
+# Mosaico Framework uses XiaoZhi's custom MCP transport only. No cloud command is exposed
+# as a device tool in this release.
+CONFIG_MCP_TRANSPORT_HTTP_SERVER=n
+CONFIG_MCP_TRANSPORT_HTTP_CLIENT=n
+
+# Direct Opus APIs are used; disable unused codec registration glue.
+CONFIG_AUDIO_DECODER_AAC_SUPPORT=n
+CONFIG_AUDIO_DECODER_MP3_SUPPORT=n
+CONFIG_AUDIO_DECODER_G711_SUPPORT=n
+CONFIG_AUDIO_DECODER_AMRNB_SUPPORT=n
+CONFIG_AUDIO_DECODER_AMRWB_SUPPORT=n
+CONFIG_AUDIO_DECODER_FLAC_SUPPORT=n
+CONFIG_AUDIO_DECODER_OPUS_SUPPORT=y
+CONFIG_AUDIO_DECODER_VORBIS_SUPPORT=n
+CONFIG_AUDIO_DECODER_ADPCM_SUPPORT=n
+CONFIG_AUDIO_DECODER_ALAC_SUPPORT=n
+CONFIG_AUDIO_DECODER_PCM_SUPPORT=n
+CONFIG_AUDIO_DECODER_SBC_SUPPORT=n
+CONFIG_AUDIO_DECODER_LC3_SUPPORT=n
+CONFIG_AUDIO_DECODER_G722_SUPPORT=n
+CONFIG_AUDIO_SIMPLE_DEC_WAV_SUPPORT=n
+CONFIG_AUDIO_SIMPLE_DEC_M4A_SUPPORT=n
+CONFIG_AUDIO_SIMPLE_DEC_TS_SUPPORT=n
+CONFIG_AUDIO_SIMPLE_DEC_OGG_SUPPORT=n
+CONFIG_AUDIO_ENCODER_AAC_SUPPORT=n
+CONFIG_AUDIO_ENCODER_G711_SUPPORT=n
+CONFIG_AUDIO_ENCODER_AMRNB_SUPPORT=n
+CONFIG_AUDIO_ENCODER_AMRWB_SUPPORT=n
+CONFIG_AUDIO_ENCODER_OPUS_SUPPORT=y
+CONFIG_AUDIO_ENCODER_ADPCM_SUPPORT=n
+CONFIG_AUDIO_ENCODER_ALAC_SUPPORT=n
+CONFIG_AUDIO_ENCODER_PCM_SUPPORT=n
+CONFIG_AUDIO_ENCODER_SBC_SUPPORT=n
+CONFIG_AUDIO_ENCODER_LC3_SUPPORT=n
+CONFIG_AUDIO_ENCODER_G722_SUPPORT=n
+
+# ── ESP-Iris / USB / retained recovery ──
+# The board connector is wired to the OTG PHY. ESP-Iris exclusively owns
+# TinyUSB CDC0 for the binary Gateway protocol; it is never a text console or
+# DTR/RTS auto-download endpoint (the BSP has no USB console of its own).
+# Early boot diagnostics remain on UART.
+CONFIG_ESP_CONSOLE_UART_DEFAULT=y
+CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
+CONFIG_USJ_ENABLE_USB_SERIAL_JTAG=n
+CONFIG_ESP_IRIS_ENABLE=y
+# Product contract checked by the Gateway and by esp-mosaico-utils mosaico.py
+# (mosaico-tools/tools/mosaico_cli/product_contract.py). The retained Recovery
+# comes from third_party/esp-mosaico-utils and owns the first 2 MiB of Flash.
+CONFIG_ESP_IRIS_FIRMWARE_ROLE=1
+CONFIG_ESP_IRIS_PRODUCT_CONTRACT="esp-mosaico/v2"
+CONFIG_ESP_IRIS_BOARD_ID="esp-mosaico"
+CONFIG_ESP_IRIS_LAYOUT_ID="mosaico-retained-test-2m-v2"
+CONFIG_ESP_IRIS_RECOVERY_ABI=2
+# Share the crash-loop record and pairing token with Recovery (contract
+# header: MOSAICO_SYSMETA_PARTITION), and report the sysmeta update result.
+CONFIG_ESP_IRIS_NVS_PARTITION_NAME="sysmeta"
+CONFIG_ESP_IRIS_SYSTEM_INVENTORY=y
+CONFIG_ESP_IRIS_HEALTH_TIMEOUT_MS=45000
+CONFIG_ESP_IRIS_TRANSPORT_USB=y
+CONFIG_ESP_IRIS_TRANSPORT_USB_SERIAL_JTAG=n
+CONFIG_ESP_IRIS_TRANSPORT_TCP=n
+CONFIG_ESP_IRIS_OTA=n
+CONFIG_ESP_IRIS_OTA_DEFAULT_VIA_RECOVERY=y
+CONFIG_ESP_IRIS_OTA_ALLOW_APPLICATION_FALLBACK=n
+CONFIG_ESP_IRIS_USB_PRODUCT="ESP-Mosaico"
+# The application's link carries status, logs, screenshots and RPCs. Iris 0.2
+# keeps a second CDC for the high-speed data link; installs still run in the
+# Recovery. 4 KiB CDC FIFOs and endpoint buffers still hold a whole
+# 4,000-byte ESP-Iris frame. Internal RAM, docs/SRAM-OPTIMIZATION.md
+# (ESP-Iris's PSRAM frame options cost more internal RAM than they save).
+CONFIG_TINYUSB_CDC_COUNT=2
+CONFIG_TINYUSB_CDC_RX_BUFSIZE=4096
+CONFIG_TINYUSB_CDC_TX_BUFSIZE=4096
+CONFIG_TINYUSB_CDC_EP_BUFSIZE=4096
+
+CONFIG_MOSAICO_IRIS_AUTO_ACCEPT=y
+CONFIG_MOSAICO_IRIS_ACCEPT_DELAY_MS=3000
+
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+CONFIG_ESP_COREDUMP_ENABLE_TO_NONE=n
+CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH=y
+
+# ── Mosaico display ──
+CONFIG_BSP_CO5300_ENABLE_TE=y
+# Apply drive capability 1 to the LCD clock and all four QSPI data pins (Vibe Mode 833c29e).
+CONFIG_BSP_LCD_QSPI_DRIVE_CAP=1
+# The BSP provides the raw CO5300 panel and touch handles only. The ESP-GSP
+# renderer owns display synchronization; keep the BSP display adapter disabled
+# so no legacy renderer is pulled into the firmware.
+CONFIG_BSP_DISPLAY_LVGL_ENABLE=n
+
+# ── Mosaico board ──
+# Periodic FPS, heap and task-stack reports are opt-in diagnostics.
+CONFIG_MOSAICO_BOARD_PERF_TELEMETRY=n
+
+# ── ESP-GSP (the UI's renderer; docs/GSP-UI-ARCHITECTURE.md) ──
+# The UI draws no JPEG, and an enabled decoder is linked into every image.
+CONFIG_ESP_GSP_ENABLE_JPEG=n
+# Internal SRAM (docs/SRAM-OPTIMIZATION.md). GSP's render task (32 KB, about
+# 12 KB used) and decode task (4 KB) keep their stacks in PSRAM. Flash and
+# mmap calls from PSRAM-stack tasks go through esp_flash_dispatcher, which the
+# board initializes before the UI starts.
+CONFIG_ESP_GSP_RENDER_TASK_STACK_PSRAM=y
+CONFIG_ESP_GSP_DECODE_TASK_STACK_PSRAM=y
+# ESP-GSP 1.5.0 lowered these defaults (24 -> 12, 32 -> 24); keep the reviewed gesture feel.
+CONFIG_ESP_GSP_DRAG_START_PX=24
+CONFIG_ESP_GSP_SCENE_SWIPE_MIN_FLING_PX=32

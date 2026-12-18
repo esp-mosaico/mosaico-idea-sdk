@@ -1,0 +1,4 @@
+# Local-only reference profile. Background Wi-Fi recovery remains available.
+CONFIG_MOSAICO_XIAOZHI_ENABLE=n
+CONFIG_MOSAICO_WAKE_WORD_ENABLE=n
+CONFIG_MOSAICO_AUTOMATIONS=n

@@ -1,0 +1,1475 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 905d513..7c44a06 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -19,5 +19,5 @@ idf_component_register(
+     SRCS "${srcs}"
+     INCLUDE_DIRS "include"
+     PRIV_INCLUDE_DIRS "src/priv_include"
+-    PRIV_REQUIRES  esp_common esp_timer nvs_flash app_update spi_flash cjson mbedtls mqtt esp_http_client mcp-c-sdk esp_websocket_client
++    PRIV_REQUIRES mosaico_task esp_common esp_timer nvs_flash app_update spi_flash cjson mbedtls mqtt esp_http_client mcp-c-sdk esp_websocket_client
+ )
+diff --git a/idf_component.yml b/idf_component.yml
+index 2acec8e..ded56bb 100644
+--- a/idf_component.yml
++++ b/idf_component.yml
+@@ -11,8 +11,6 @@ dependencies:
+     version: ^2.2.0
+     require: public
+ 
+-examples:
+-  - path: ../../examples/ai/xiaozhi_chat
+ sbom:
+   supplier: 'Organization: Espressif Systems (Shanghai) CO LTD'
+   originator: 'Organization: Espressif Systems (Shanghai) CO LTD'
+diff --git a/include/esp_xiaozhi_chat.h b/include/esp_xiaozhi_chat.h
+index 09e6316..0f2b630 100644
+--- a/include/esp_xiaozhi_chat.h
++++ b/include/esp_xiaozhi_chat.h
+@@ -65,6 +65,7 @@ typedef enum {
+ typedef struct {
+     esp_xiaozhi_chat_tts_state_kind_t state;  /*!< TTS state kind (start / stop / sentence_start) */
+     const char *text;  /*!< Non-NULL only when state is SENTENCE_START */
++    uint32_t audio_session_generation;
+ } esp_xiaozhi_chat_tts_state_t;
+ 
+ /**
+@@ -76,6 +77,13 @@ typedef struct {
+     const char *source;   /*!< Hint e.g. "transport", "hello_timeout", "udp" */
+ } esp_xiaozhi_chat_error_info_t;
+ 
++typedef struct {
++    bool active;
++    uint32_t audio_session_generation;
++} esp_xiaozhi_chat_mcp_activity_t;
++
++uint32_t esp_xiaozhi_chat_get_audio_session_generation(esp_xiaozhi_chat_handle_t chat_hd);
++
+ /**
+  * @brief  Events that can occur during a Xiaozhi chat session (minimal protocol API)
+  *
+@@ -88,6 +96,7 @@ typedef enum {
+     ESP_XIAOZHI_CHAT_EVENT_CHAT_TEXT,                /*!< event_data = esp_xiaozhi_chat_text_data_t * (STT/TTS sentence) */
+     ESP_XIAOZHI_CHAT_EVENT_CHAT_EMOJI,               /*!< event_data = const char * (LLM emotion) */
+     ESP_XIAOZHI_CHAT_EVENT_CHAT_TTS_STATE,           /*!< event_data = esp_xiaozhi_chat_tts_state_t * (protocol TTS state) */
++    ESP_XIAOZHI_CHAT_EVENT_CHAT_MCP_ACTIVITY,
+     ESP_XIAOZHI_CHAT_EVENT_CHAT_SYSTEM_CMD,          /*!< event_data = const char * (e.g. "reboot"); app decides whether to execute */
+     ESP_XIAOZHI_CHAT_EVENT_CHAT_JSON,                /*!< event_data = esp_xiaozhi_chat_json_t *; complete message, including unknown fields */
+ } esp_xiaozhi_chat_event_t;
+@@ -152,6 +161,7 @@ typedef enum {
+ typedef struct {
+     esp_xiaozhi_chat_text_role_t role; /*!< Role of the message (user or assistant) */
+     const char *text;              /*!< Text content of the message */
++    uint32_t audio_session_generation;
+ } esp_xiaozhi_chat_text_data_t;
+ 
+ /**
+@@ -214,6 +224,7 @@ typedef struct {
+     bool has_websocket_config;      /*!< True if server provides WebSocket config (from get_info) */
+     esp_xiaozhi_chat_packet_callback_t packet_callback; /*!< Optional metadata-preserving audio callback */
+     void *packet_callback_ctx;      /*!< Context pointer passed to the packet callback */
++    bool notify_json_only; /*!< Skip redundant raw JSON copies for already handled messages. */
+ } esp_xiaozhi_chat_config_t;
+ 
+ /**
+@@ -347,6 +358,10 @@ esp_err_t esp_xiaozhi_chat_get_request_vision(esp_xiaozhi_chat_handle_t handle,
+                                               const esp_mcp_request_context_t *request,
+                                               char *url, size_t url_size, char *token, size_t token_size);
+ 
++/* Only valid during the synchronous MCP tool callback. */
++esp_err_t esp_xiaozhi_chat_get_tool_vision(const esp_mcp_request_context_t *request,
++                                            char *url, size_t url_size, char *token, size_t token_size);
++
+ /** @cond **/
+ ESP_EVENT_DECLARE_BASE(ESP_XIAOZHI_CHAT_EVENTS);
+ /** @endcond **/
+@@ -538,6 +553,18 @@ esp_err_t esp_xiaozhi_chat_send_abort_speaking(esp_xiaozhi_chat_handle_t chat_hd
+ esp_err_t esp_xiaozhi_chat_get_vision_explain(esp_xiaozhi_chat_handle_t chat_hd, char *url, size_t url_size,
+                                               char *token, size_t token_size);
+ 
++/**
++ * @brief  Read the active chat's session-scoped vision explain ticket and credentials.
++ *
++ *         Published only from an initialized connection's capabilities.vision payload
++ *         and invalidated immediately on route change or refresh. Pass ticket == 0,
++ *         url == NULL, token == NULL to query the current non-zero ticket; pass that
++ *         ticket with url/token buffers of at least `cap` bytes to copy credentials.
++ *
++ * @return Active non-zero ticket on match, or 0 when unavailable/stale.
++ */
++uint32_t esp_xiaozhi_chat_get_vision_session(uint32_t ticket, char *url, char *token, size_t cap);
++
+ #ifdef __cplusplus
+ }
+ #endif  /* __cplusplus */
+diff --git a/src/esp_xiaozhi_board.c b/src/esp_xiaozhi_board.c
+index f4d7e47..ea9703c 100644
+--- a/src/esp_xiaozhi_board.c
++++ b/src/esp_xiaozhi_board.c
+@@ -73,6 +73,10 @@ esp_err_t esp_xiaozhi_chat_get_board_info(esp_xiaozhi_chat_board_info_t *board_i
+     uint8_t mac_addr[6] = {0};
+     ret = esp_read_mac(mac_addr, ESP_MAC_BASE);
+     if (!ret) {
++        /* Keep the Device-Id used by already activated Mosaico devices. */
++        for (int i = 5; i >= 0; --i) {
++            if (++mac_addr[i]) break;
++        }
+         snprintf(board_info->mac_address, 18, "%02x:%02x:%02x:%02x:%02x:%02x",
+                  mac_addr[0], mac_addr[1], mac_addr[2], mac_addr[3], mac_addr[4], mac_addr[5]);
+     } else {
+diff --git a/src/esp_xiaozhi_camera.c b/src/esp_xiaozhi_camera.c
+index 93a242f..17714af 100644
+--- a/src/esp_xiaozhi_camera.c
++++ b/src/esp_xiaozhi_camera.c
+@@ -42,6 +42,7 @@ esp_err_t esp_xiaozhi_camera_destroy(esp_xiaozhi_camera_handle_t *handle)
+ {
+     ESP_RETURN_ON_FALSE(handle != NULL, ESP_ERR_INVALID_ARG, TAG, "Invalid handle");
+ 
++    for (size_t i = 0; i < sizeof *handle; ++i) ((volatile uint8_t *)handle)[i] = 0;
+     free(handle);
+     return ESP_OK;
+ }
+diff --git a/src/esp_xiaozhi_chat.c b/src/esp_xiaozhi_chat.c
+index d143b29..cf33700 100644
+--- a/src/esp_xiaozhi_chat.c
++++ b/src/esp_xiaozhi_chat.c
+@@ -24,6 +24,7 @@
+ #include "esp_xiaozhi_vision.h"
+ #include "esp_xiaozhi_transport.h"
+ #include "esp_xiaozhi_chat.h"
++#include "esp_heap_caps.h"
+ #include "esp_xiaozhi_udp.h"
+ #include "esp_xiaozhi_protocol_priv.h"
+ 
+@@ -61,6 +62,7 @@ typedef struct {
+ 
+     char session_id[ESP_XIAOZHI_CHAT_MAX_STRING_SIZE];  /*!< Session ID */
+ #if CONFIG_XIAOZHI_VISION_ENABLE
++    uint32_t vision_ticket;
+     char vision_connection_id[32];
+     esp_xiaozhi_vision_t vision;                        /*!< Vision explain endpoint for this chat */
+ #endif
+@@ -68,12 +70,18 @@ typedef struct {
+     int server_channels;
+     char server_format[16];
+     bool hello_pending;
++    bool hello_poisoned;
++    bool notify_json_only;
++    unsigned audio_callbacks;
+     bool hello_probe_requested;
+     bool started;
+     bool websocket_stopped;
+     int64_t last_incoming_time;
+     uint32_t connection_generation;
+     uint32_t dialogue_generation;
++    uint32_t worker_generation;
++    char *worker_response;
++    size_t worker_capacity;
+     char connection_id[32];
+     esp_xiaozhi_chat_packet_callback_t packet_callback;
+     void *packet_callback_ctx;
+@@ -167,9 +175,34 @@ static bool esp_xiaozhi_chat_is_audio_ready(esp_xiaozhi_chat_t *xiaozhi_chat)
+     return esp_xiaozhi_udp_is_open(xiaozhi_chat->udp);
+ }
+ 
++uint32_t esp_xiaozhi_chat_get_audio_session_generation(esp_xiaozhi_chat_handle_t handle)
++{
++    esp_xiaozhi_chat_t *chat = (esp_xiaozhi_chat_t *)handle;
++    if (!chat) return 0;
++    portENTER_CRITICAL(&s_xiaozhi_chat_lock);
++    uint32_t generation = chat->dialogue_generation;
++    portEXIT_CRITICAL(&s_xiaozhi_chat_lock);
++    return generation;
++}
++
++static uint32_t message_generation(esp_xiaozhi_chat_t *chat, const cJSON *root)
++{
++    const cJSON *session = cJSON_GetObjectItemCaseSensitive(root, "session_id");
++    portENTER_CRITICAL(&s_xiaozhi_chat_lock);
++    bool current = chat->chat_connected && chat->audio_channel_opened && chat->session_id[0] &&
++                   cJSON_IsString(session) && !strcmp(session->valuestring, chat->session_id);
++    uint32_t generation = current ? chat->dialogue_generation : 0;
++    portEXIT_CRITICAL(&s_xiaozhi_chat_lock);
++    return generation;
++}
++
+ static esp_err_t esp_xiaozhi_chat_hello_handler(esp_xiaozhi_chat_t *chat, cJSON *root)
+ {
+-    if (!chat->hello_pending) {
++    portENTER_CRITICAL(&s_xiaozhi_chat_lock);
++    bool pending = chat->hello_pending;
++    uint32_t attempt = chat->dialogue_generation;
++    portEXIT_CRITICAL(&s_xiaozhi_chat_lock);
++    if (!pending) {
+         return ESP_OK;  /* Late/unsolicited hello cannot mutate the current session. */
+     }
+     const cJSON *transport = cJSON_GetObjectItemCaseSensitive(root, "transport");
+@@ -177,9 +210,12 @@ static esp_err_t esp_xiaozhi_chat_hello_handler(esp_xiaozhi_chat_t *chat, cJSON
+     const char *expected = chat->use_mqtt ? "udp" : "websocket";
+     esp_err_t ret = ESP_ERR_INVALID_RESPONSE;
+     if (!cJSON_IsString(transport) || strcmp(transport->valuestring, expected) ||
+-            esp_xiaozhi_protocol_read_session_id(root, session, sizeof(session)) != ESP_OK) {
++            esp_xiaozhi_protocol_read_session_id(root, session, sizeof(session)) != ESP_OK || !session[0]) {
+         goto invalid;
+     }
++    for (const char *s = session; *s; ++s) {
++        if (!isalnum((unsigned char)*s) && *s != '-' && *s != '_') goto invalid;
++    }
+     const cJSON *params = cJSON_GetObjectItemCaseSensitive(root, "audio_params");
+     if (params && !cJSON_IsObject(params)) {
+         goto invalid;
+@@ -216,18 +252,29 @@ static esp_err_t esp_xiaozhi_chat_hello_handler(esp_xiaozhi_chat_t *chat, cJSON
+             goto invalid;
+         }
+     }
++    portENTER_CRITICAL(&s_xiaozhi_chat_lock);
++    if (!chat->hello_pending || attempt != chat->dialogue_generation) {
++        portEXIT_CRITICAL(&s_xiaozhi_chat_lock);
++        return ESP_ERR_INVALID_STATE;
++    }
+     strcpy(chat->session_id, session);
+     chat->server_sample_rate = rate ? rate->valueint : 24000;
+     chat->server_frame_duration = duration ? duration->valueint : 60;
+     chat->server_channels = channels ? channels->valueint : 1;
+     strcpy(chat->server_format, format ? format->valuestring : "opus");
+     chat->hello_pending = false;
+-    chat->dialogue_generation++;
++    portEXIT_CRITICAL(&s_xiaozhi_chat_lock);
+     xEventGroupSetBits(chat->event_group_handle, ESP_XIAOZHI_CHAT_SERVER_HELLO);
+     return ESP_OK;
+ invalid:
++    portENTER_CRITICAL(&s_xiaozhi_chat_lock);
++    if (!chat->hello_pending || attempt != chat->dialogue_generation) {
++        portEXIT_CRITICAL(&s_xiaozhi_chat_lock);
++        return ret;
++    }
+     chat->hello_pending = false;
+     chat->error_occurred = true;
++    portEXIT_CRITICAL(&s_xiaozhi_chat_lock);
+     xEventGroupSetBits(chat->event_group_handle, ESP_XIAOZHI_CHAT_HELLO_ERROR);
+     return ret;
+ }
+@@ -238,12 +285,11 @@ static esp_err_t esp_xiaozhi_chat_goodbye_handler(esp_xiaozhi_chat_t *chat, cJSO
+     if (session && !cJSON_IsString(session)) {
+         return ESP_ERR_INVALID_RESPONSE;
+     }
+-    if (chat->audio_channel_opened && session && !strcmp(chat->session_id, session->valuestring)) {
+-        chat->audio_channel_opened = false;
+-        (void)esp_xiaozhi_udp_close(chat->udp);
+-        chat->session_id[0] = '\0';
+-        esp_event_post(ESP_XIAOZHI_CHAT_EVENTS, ESP_XIAOZHI_CHAT_EVENT_SERVER_GOODBYE, NULL, 0, 0);
+-        esp_event_post(ESP_XIAOZHI_CHAT_EVENTS, ESP_XIAOZHI_CHAT_EVENT_AUDIO_CHANNEL_CLOSED, NULL, 0, 0);
++    /* The voice owner retires UDP only after draining this exact generation. */
++    uint32_t generation = message_generation(chat, root);
++    if (generation) {
++        esp_event_post(ESP_XIAOZHI_CHAT_EVENTS, ESP_XIAOZHI_CHAT_EVENT_SERVER_GOODBYE,
++                       &generation, sizeof generation, portMAX_DELAY);
+     }
+     return ESP_OK;
+ }
+@@ -283,7 +329,7 @@ static void esp_xiaozhi_chat_note_vision(esp_xiaozhi_chat_t *xiaozhi_chat, const
+         (void)esp_xiaozhi_vision_set_endpoint(&xiaozhi_chat->vision, NULL, NULL);
+         return;
+     }
+-    ESP_LOGD(TAG, "Vision explain URL: %s", xiaozhi_chat->vision.explain_url);
++
+ }
+ #endif
+ 
+@@ -324,13 +370,20 @@ static esp_err_t esp_xiaozhi_chat_mcp_handler(esp_xiaozhi_chat_t *xiaozhi_chat,
+     /* Do not log the payload: initialize carries the vision bearer token. */
+     ESP_LOGI(TAG, "Received MCP message: %u bytes", (unsigned)strlen(payload_mcp));
+ 
+-    const char *reply_session = xiaozhi_chat->session_id[0] ? xiaozhi_chat->session_id : NULL;
+-    esp_err_t ret = esp_xiaozhi_mcp_handle_message(xiaozhi_chat->mcp_mgr_handle,
+-                                                   "mcp_server",
+-                                                   payload_mcp,
+-                                                   strlen(payload_mcp),
+-                                                   reply_session, xiaozhi_chat->connection_id, xiaozhi_chat->dialogue_generation);
+-
++    const cJSON *outer = cJSON_GetObjectItemCaseSensitive(root, "session_id");
++    bool tool = cJSON_IsString(method) && !strcmp(method->valuestring, "tools/call");
++    char route[sizeof xiaozhi_chat->connection_id];
++    portENTER_CRITICAL(&s_xiaozhi_chat_lock);
++    bool active = xiaozhi_chat->audio_channel_opened && xiaozhi_chat->session_id[0];
++    bool admitted = xiaozhi_chat->chat_connected && cJSON_IsString(method) &&
++                    (!tool || active) && (!outer || (active && cJSON_IsString(outer) &&
++                    !strcmp(outer->valuestring, xiaozhi_chat->session_id)));
++    uint32_t generation = (tool || outer) ? xiaozhi_chat->dialogue_generation : 0;
++    memcpy(route, xiaozhi_chat->connection_id, sizeof route);
++    portEXIT_CRITICAL(&s_xiaozhi_chat_lock);
++    esp_err_t ret = admitted ? esp_xiaozhi_mcp_handle_message(xiaozhi_chat->mcp_mgr_handle,
++                      "mcp_server", payload_mcp, strlen(payload_mcp), outer ? outer->valuestring : NULL,
++                      route, generation, tool) : ESP_ERR_INVALID_STATE;
+     cJSON_free(payload_mcp);
+ 
+     if (ret != ESP_OK) {
+@@ -342,6 +395,8 @@ static esp_err_t esp_xiaozhi_chat_mcp_handler(esp_xiaozhi_chat_t *xiaozhi_chat,
+ 
+ static esp_err_t esp_xiaozhi_chat_tts_handler(esp_xiaozhi_chat_t *xiaozhi_chat, cJSON *root)
+ {
++    uint32_t generation = message_generation(xiaozhi_chat, root);
++    if (!generation) return ESP_OK;
+     cJSON *state = cJSON_GetObjectItem(root, "state");
+     if (!cJSON_IsString(state)) {
+         return ESP_OK;
+@@ -354,6 +409,7 @@ static esp_err_t esp_xiaozhi_chat_tts_handler(esp_xiaozhi_chat_t *xiaozhi_chat,
+ 
+     if (strcmp(state->valuestring, "start") == 0) {
+         esp_xiaozhi_chat_tts_state_t tts_state = {
++            .audio_session_generation = generation,
+             .state = ESP_XIAOZHI_CHAT_TTS_STATE_START,
+             .text = NULL,
+         };
+@@ -361,6 +417,7 @@ static esp_err_t esp_xiaozhi_chat_tts_handler(esp_xiaozhi_chat_t *xiaozhi_chat,
+         xiaozhi_chat->event_callback(ESP_XIAOZHI_CHAT_EVENT_CHAT_SPEECH_STARTED, NULL, xiaozhi_chat->event_callback_ctx);
+     } else if (strcmp(state->valuestring, "stop") == 0) {
+         esp_xiaozhi_chat_tts_state_t tts_state = {
++            .audio_session_generation = generation,
+             .state = ESP_XIAOZHI_CHAT_TTS_STATE_STOP,
+             .text = NULL,
+         };
+@@ -372,11 +429,13 @@ static esp_err_t esp_xiaozhi_chat_tts_handler(esp_xiaozhi_chat_t *xiaozhi_chat,
+         if (text_str) {
+             ESP_LOGD(TAG, "TTS sentence text: %s", text_str);
+             esp_xiaozhi_chat_tts_state_t tts_state = {
++                .audio_session_generation = generation,
+                 .state = ESP_XIAOZHI_CHAT_TTS_STATE_SENTENCE_START,
+                 .text = text_str,
+             };
+             xiaozhi_chat->event_callback(ESP_XIAOZHI_CHAT_EVENT_CHAT_TTS_STATE, &tts_state, xiaozhi_chat->event_callback_ctx);
+             esp_xiaozhi_chat_text_data_t text_data = {
++                .audio_session_generation = generation,
+                 .role = ESP_XIAOZHI_CHAT_TEXT_ROLE_ASSISTANT,
+                 .text = text_str,
+             };
+@@ -389,10 +448,13 @@ static esp_err_t esp_xiaozhi_chat_tts_handler(esp_xiaozhi_chat_t *xiaozhi_chat,
+ 
+ static esp_err_t esp_xiaozhi_chat_stt_handler(esp_xiaozhi_chat_t *xiaozhi_chat, cJSON *root)
+ {
++    uint32_t generation = message_generation(xiaozhi_chat, root);
++    if (!generation) return ESP_OK;
+     cJSON *text = cJSON_GetObjectItem(root, "text");
+     if (cJSON_IsString(text)) {
+         ESP_LOGD(TAG, "STT text: %s", text->valuestring);
+         esp_xiaozhi_chat_text_data_t text_data = {
++            .audio_session_generation = generation,
+             .role = ESP_XIAOZHI_CHAT_TEXT_ROLE_USER,
+             .text = text->valuestring,
+         };
+@@ -406,6 +468,8 @@ static esp_err_t esp_xiaozhi_chat_stt_handler(esp_xiaozhi_chat_t *xiaozhi_chat,
+ 
+ static esp_err_t esp_xiaozhi_chat_llm_handler(esp_xiaozhi_chat_t *xiaozhi_chat, cJSON *root)
+ {
++    uint32_t generation = message_generation(xiaozhi_chat, root);
++    if (!generation) return ESP_OK;
+     cJSON *emotion = cJSON_GetObjectItem(root, "emotion");
+     if (cJSON_IsString(emotion)) {
+         ESP_LOGD(TAG, "LLM emotion: %s", emotion->valuestring);
+@@ -434,10 +498,12 @@ static esp_err_t esp_xiaozhi_chat_system_handler(esp_xiaozhi_chat_t *xiaozhi_cha
+ static void esp_xiaozhi_chat_deliver_audio(void *ctx, const uint8_t *data, size_t length, uint32_t timestamp)
+ {
+     esp_xiaozhi_chat_t *chat = ctx;
+-    if (!chat->audio_channel_opened || chat->error_occurred) {
++    portENTER_CRITICAL(&s_xiaozhi_chat_lock);
++    if (!chat->audio_channel_opened || chat->error_occurred || !chat->chat_connected) {
++        portEXIT_CRITICAL(&s_xiaozhi_chat_lock);
+         return;
+     }
+-    portENTER_CRITICAL(&s_xiaozhi_chat_lock);
++    chat->audio_callbacks++;
+     chat->last_incoming_time = esp_timer_get_time();
+     portEXIT_CRITICAL(&s_xiaozhi_chat_lock);
+     esp_xiaozhi_chat_audio_t packet = {
+@@ -455,13 +521,18 @@ static void esp_xiaozhi_chat_deliver_audio(void *ctx, const uint8_t *data, size_
+     if (chat->audio_callback) {
+         chat->audio_callback(data, length, chat->audio_callback_ctx);
+     }
++    portENTER_CRITICAL(&s_xiaozhi_chat_lock);
++    chat->audio_callbacks--;
++    portEXIT_CRITICAL(&s_xiaozhi_chat_lock);
+ }
+ 
+ static void esp_xiaozhi_chat_udp_error(void *ctx, esp_err_t error, const char *source)
+ {
+     esp_xiaozhi_chat_t *chat = ctx;
++    portENTER_CRITICAL(&s_xiaozhi_chat_lock);
+     chat->error_occurred = true;
+     chat->audio_channel_opened = false;
++    portEXIT_CRITICAL(&s_xiaozhi_chat_lock);
+     if (chat->event_callback) {
+         esp_xiaozhi_chat_error_info_t info = {.code = error, .source = source};
+         chat->event_callback(ESP_XIAOZHI_CHAT_EVENT_CHAT_ERROR, &info, chat->event_callback_ctx);
+@@ -509,7 +580,8 @@ static esp_err_t esp_xiaozhi_chat_data_handler(esp_xiaozhi_transport_handle_t ha
+     xiaozhi_chat->last_incoming_time = esp_timer_get_time();
+     portEXIT_CRITICAL(&s_xiaozhi_chat_lock);
+     esp_xiaozhi_udp_note_activity(xiaozhi_chat->udp);
+-    if (xiaozhi_chat->event_callback) {
++    if (xiaozhi_chat->event_callback && (!xiaozhi_chat->notify_json_only ||
++            (!strcmp(type->valuestring, "notify") && data_len <= 6144))) {
+         if (data_len == SIZE_MAX) {
+             cJSON_Delete(root);
+             return ESP_ERR_NO_MEM;
+@@ -555,6 +627,7 @@ static esp_err_t esp_xiaozhi_chat_connected_handler(esp_xiaozhi_transport_handle
+     ESP_RETURN_ON_FALSE(xiaozhi_chat, ESP_ERR_INVALID_ARG, TAG, "Invalid handle");
+ 
+     portENTER_CRITICAL(&s_xiaozhi_chat_lock);
++    xiaozhi_chat->hello_poisoned = false;
+     xiaozhi_chat->chat_connected = true;
+     xiaozhi_chat->connection_generation++;
+     snprintf(xiaozhi_chat->connection_id, sizeof(xiaozhi_chat->connection_id), "xiaozhi-%lu",
+@@ -578,12 +651,10 @@ static esp_err_t esp_xiaozhi_chat_disconnected_handler(esp_xiaozhi_transport_han
+     xiaozhi_chat->hello_pending = false;
+     xiaozhi_chat->audio_channel_opened = false;
+     xiaozhi_chat->connection_generation++;
++    xiaozhi_chat->session_id[0] = 0;
+     xiaozhi_chat->connection_id[0] = '\0';
+     portEXIT_CRITICAL(&s_xiaozhi_chat_lock);
+-#if CONFIG_XIAOZHI_VISION_ENABLE
+-    xiaozhi_chat->vision_connection_id[0] = '\0';
+-    (void)esp_xiaozhi_vision_set_endpoint(&xiaozhi_chat->vision, NULL, NULL);
+-#endif
++    /* The worker invalidates its vision snapshot before serving the next route. */
+     (void)esp_xiaozhi_udp_close(xiaozhi_chat->udp);
+     xEventGroupClearBits(xiaozhi_chat->event_group_handle, ESP_XIAOZHI_CHAT_TRANSPORT_CONNECTED);
+     xEventGroupSetBits(xiaozhi_chat->event_group_handle, ESP_XIAOZHI_CHAT_CANCELLED);
+@@ -599,9 +670,12 @@ static esp_err_t esp_xiaozhi_chat_transport_error_handler(esp_xiaozhi_transport_
+     esp_xiaozhi_chat_t *xiaozhi_chat = esp_xiaozhi_chat_get_by_transport(handle);
+     ESP_RETURN_ON_FALSE(xiaozhi_chat, ESP_ERR_INVALID_ARG, TAG, "Invalid handle");
+ 
++    portENTER_CRITICAL(&s_xiaozhi_chat_lock);
+     xiaozhi_chat->error_occurred = true;
+-    if (xiaozhi_chat->hello_pending) {
+-        xiaozhi_chat->hello_pending = false;
++    bool pending = xiaozhi_chat->hello_pending;
++    xiaozhi_chat->hello_pending = false;
++    portEXIT_CRITICAL(&s_xiaozhi_chat_lock);
++    if (pending) {
+         xEventGroupSetBits(xiaozhi_chat->event_group_handle, ESP_XIAOZHI_CHAT_HELLO_ERROR);
+     }
+     if (xiaozhi_chat->event_callback) {
+@@ -633,13 +707,17 @@ static esp_err_t esp_xiaozhi_chat_create_session_message(esp_xiaozhi_chat_t *xia
+     ESP_RETURN_ON_FALSE(xiaozhi_chat != NULL, ESP_ERR_INVALID_ARG, TAG, "Invalid handle");
+     ESP_RETURN_ON_FALSE(type != NULL, ESP_ERR_INVALID_ARG, TAG, "Invalid type");
+     ESP_RETURN_ON_FALSE(out_root != NULL, ESP_ERR_INVALID_ARG, TAG, "Invalid output");
+-    ESP_RETURN_ON_FALSE(xiaozhi_chat->audio_channel_opened || strlen(xiaozhi_chat->session_id) > 0,
+-                        ESP_ERR_INVALID_STATE, TAG, "No session, open audio channel first");
++    char session[sizeof xiaozhi_chat->session_id];
++    portENTER_CRITICAL(&s_xiaozhi_chat_lock);
++    memcpy(session, xiaozhi_chat->session_id, sizeof session);
++    bool ready = xiaozhi_chat->audio_channel_opened && session[0];
++    portEXIT_CRITICAL(&s_xiaozhi_chat_lock);
++    ESP_RETURN_ON_FALSE(ready, ESP_ERR_INVALID_STATE, TAG, "No active session");
+ 
+     cJSON *root = cJSON_CreateObject();
+     ESP_RETURN_ON_FALSE(root != NULL, ESP_ERR_NO_MEM, TAG, "Failed to create JSON object");
+ 
+-    cJSON_AddStringToObject(root, "session_id", xiaozhi_chat->session_id);
++    cJSON_AddStringToObject(root, "session_id", session);
+     cJSON_AddStringToObject(root, "type", type);
+     *out_root = root;
+     return ESP_OK;
+@@ -743,8 +821,10 @@ static esp_err_t esp_xiaozhi_chat_validate_hello(esp_xiaozhi_chat_t *chat, const
+ 
+ static esp_err_t esp_xiaozhi_chat_stop_runtime(esp_xiaozhi_chat_t *chat)
+ {
++    portENTER_CRITICAL(&s_xiaozhi_chat_lock);
+     chat->started = false;
+     chat->hello_pending = false;
++    portEXIT_CRITICAL(&s_xiaozhi_chat_lock);
+     xEventGroupSetBits(chat->event_group_handle, ESP_XIAOZHI_CHAT_CANCELLED);
+     esp_err_t ret = esp_xiaozhi_chat_close_audio_channel((esp_xiaozhi_chat_handle_t)chat);
+     if (ret != ESP_OK) {
+@@ -798,17 +878,22 @@ static esp_err_t esp_xiaozhi_chat_destroy_owned_resources(esp_xiaozhi_chat_t *xi
+ 
+ static esp_err_t esp_xiaozhi_chat_audio_open(esp_xiaozhi_chat_t *chat)
+ {
+-    chat->audio_channel_opened = true;
++    portENTER_CRITICAL(&s_xiaozhi_chat_lock);
++    bool ready = chat->chat_connected && chat->session_id[0];
++    chat->audio_channel_opened = ready;
++    portEXIT_CRITICAL(&s_xiaozhi_chat_lock);
++    if (!ready) return ESP_ERR_INVALID_STATE;
+     esp_err_t ret = chat->use_mqtt ? esp_xiaozhi_udp_open(chat->udp) : ESP_OK;
+     if (ret != ESP_OK) {
++        portENTER_CRITICAL(&s_xiaozhi_chat_lock);
+         chat->audio_channel_opened = false;
++        portEXIT_CRITICAL(&s_xiaozhi_chat_lock);
+     }
+     return ret;
+ }
+ 
+ static esp_err_t esp_xiaozhi_chat_audio_close(esp_xiaozhi_chat_t *chat)
+ {
+-    chat->audio_channel_opened = false;
+     return esp_xiaozhi_udp_close(chat->udp);
+ }
+ 
+@@ -832,6 +917,7 @@ esp_err_t esp_xiaozhi_chat_init(esp_xiaozhi_chat_config_t *config, esp_xiaozhi_c
+     ESP_RETURN_ON_FALSE(xiaozhi_chat, ESP_ERR_NO_MEM, TAG, "Failed to allocate memory");
+ 
+     xiaozhi_chat->use_mqtt = config->has_mqtt_config;
++    xiaozhi_chat->notify_json_only = config->notify_json_only;
+ 
+     xiaozhi_chat->event_group_handle = xEventGroupCreate();
+     if (!xiaozhi_chat->event_group_handle) {
+@@ -882,11 +968,11 @@ esp_err_t esp_xiaozhi_chat_deinit(esp_xiaozhi_chat_handle_t chat_hd)
+ 
+     ret = esp_xiaozhi_chat_stop_runtime(xiaozhi_chat);
+     if (ret != ESP_OK) {
+-        return ret;  /* Keep resources alive if a callback/worker has not stopped. */
++        return ESP_ERR_TIMEOUT;  /* Retain the handle until teardown is complete. */
+     }
+     ret = esp_xiaozhi_udp_deinit(xiaozhi_chat->udp);
+     if (ret != ESP_OK) {
+-        return ret;
++        return ESP_ERR_TIMEOUT;
+     }
+     xiaozhi_chat->udp = NULL;
+     if (xiaozhi_chat->event_group_handle) {
+@@ -894,6 +980,7 @@ esp_err_t esp_xiaozhi_chat_deinit(esp_xiaozhi_chat_handle_t chat_hd)
+     }
+ 
+     esp_xiaozhi_chat_unregister_instance(xiaozhi_chat);
++    free(xiaozhi_chat->worker_response);
+ 
+     esp_err_t destroy_ret = esp_xiaozhi_chat_destroy_owned_resources(xiaozhi_chat);
+     if (ret == ESP_OK) {
+@@ -905,6 +992,8 @@ esp_err_t esp_xiaozhi_chat_deinit(esp_xiaozhi_chat_handle_t chat_hd)
+     return ret;
+ }
+ 
++static bool esp_xiaozhi_chat_connection_matches(esp_xiaozhi_chat_t *, const char *, uint32_t);
++
+ esp_err_t esp_xiaozhi_chat_get_vision_explain(esp_xiaozhi_chat_handle_t chat_hd, char *url, size_t url_size,
+                                               char *token, size_t token_size)
+ {
+@@ -914,6 +1003,8 @@ esp_err_t esp_xiaozhi_chat_get_vision_explain(esp_xiaozhi_chat_handle_t chat_hd,
+     }
+ #if CONFIG_XIAOZHI_VISION_ENABLE
+     esp_xiaozhi_chat_t *xiaozhi_chat = (esp_xiaozhi_chat_t *)chat_hd;
++    if (!esp_xiaozhi_chat_connection_matches(xiaozhi_chat, xiaozhi_chat->vision_connection_id, 0))
++        return ESP_ERR_INVALID_STATE;
+     if (xiaozhi_chat->vision.explain_url[0] == '\0') {
+         ESP_LOGW(TAG, "Get vision explain: URL is not set");
+         return ESP_ERR_INVALID_STATE;
+@@ -940,40 +1031,111 @@ esp_err_t esp_xiaozhi_chat_get_vision_explain(esp_xiaozhi_chat_handle_t chat_hd,
+ #endif
+ }
+ 
+-static bool esp_xiaozhi_chat_connection_matches(esp_xiaozhi_chat_t *chat, const char *routing_session)
++static bool esp_xiaozhi_chat_connection_matches(esp_xiaozhi_chat_t *chat, const char *routing_session, uint32_t generation)
+ {
+     portENTER_CRITICAL(&s_xiaozhi_chat_lock);
+     bool matches = chat->started && chat->chat_connected &&
++                   (!generation || (chat->audio_channel_opened && generation == chat->dialogue_generation)) &&
+                    (!routing_session || !strcmp(routing_session, chat->connection_id));
+     portEXIT_CRITICAL(&s_xiaozhi_chat_lock);
+     return matches;
+ }
+ 
+-static esp_err_t esp_xiaozhi_chat_prepare_mcp_request(void *ctx, const char *routing_session, const char *payload)
++static void mcp_activity(esp_xiaozhi_chat_t *chat, uint32_t generation, bool active)
++{
++    if (generation && chat->event_callback) {
++        esp_xiaozhi_chat_mcp_activity_t activity = {active, generation};
++        chat->event_callback(ESP_XIAOZHI_CHAT_EVENT_CHAT_MCP_ACTIVITY, &activity, chat->event_callback_ctx);
++    }
++}
++
++#if CONFIG_XIAOZHI_VISION_ENABLE
++static uint32_t s_vision_next_ticket;
++
++static void chat_vision_invalidate(esp_xiaozhi_chat_t *chat)
++{
++    portENTER_CRITICAL(&s_xiaozhi_chat_lock);
++    chat->vision_ticket = 0;
++    portEXIT_CRITICAL(&s_xiaozhi_chat_lock);
++}
++
++static void chat_vision_publish(esp_xiaozhi_chat_t *chat)
++{
++    portENTER_CRITICAL(&s_xiaozhi_chat_lock);
++    if (chat->vision.explain_url[0] && chat->started && chat->chat_connected &&
++        !strcmp(chat->connection_id, chat->vision_connection_id)) {
++        if (++s_vision_next_ticket == 0) {
++            ++s_vision_next_ticket;
++        }
++        chat->vision_ticket = s_vision_next_ticket;
++    }
++    portEXIT_CRITICAL(&s_xiaozhi_chat_lock);
++}
++#endif
++
++uint32_t esp_xiaozhi_chat_get_vision_session(uint32_t ticket, char *url, char *token, size_t cap)
++{
++    uint32_t active = 0;
++#if CONFIG_XIAOZHI_VISION_ENABLE
++    portENTER_CRITICAL(&s_xiaozhi_chat_lock);
++    esp_xiaozhi_chat_t *chat = s_xiaozhi_chat;
++    if (chat && chat->vision_ticket && chat->started && chat->chat_connected &&
++        !strcmp(chat->connection_id, chat->vision_connection_id)) {
++        if (!ticket && !url && !token) {
++            active = chat->vision_ticket;
++        } else if (ticket == chat->vision_ticket && url && token &&
++                   cap >= sizeof chat->vision.explain_url && cap >= sizeof chat->vision.explain_token) {
++            memcpy(url, chat->vision.explain_url, sizeof chat->vision.explain_url);
++            memcpy(token, chat->vision.explain_token, sizeof chat->vision.explain_token);
++            active = ticket;
++        }
++    }
++    portEXIT_CRITICAL(&s_xiaozhi_chat_lock);
++#else
++    (void)ticket; (void)url; (void)token; (void)cap;
++#endif
++    return active;
++}
++
++static void finish_mcp_request(void *ctx, uint32_t generation)
++{
++    ((esp_xiaozhi_chat_t *)ctx)->worker_generation = 0;
++    mcp_activity(ctx, generation, false);
++}
++
++static esp_err_t esp_xiaozhi_chat_prepare_mcp_request(void *ctx, const char *routing_session, const char *payload, uint32_t generation, bool tool)
+ {
+     esp_xiaozhi_chat_t *chat = ctx;
+-    if (!esp_xiaozhi_chat_connection_matches(chat, routing_session)) {
++    if (!esp_xiaozhi_chat_connection_matches(chat, routing_session, generation)) {
+         return ESP_ERR_INVALID_STATE;
+     }
+ #if CONFIG_XIAOZHI_VISION_ENABLE
+     if (strcmp(chat->vision_connection_id, routing_session)) {
++        chat_vision_invalidate(chat);
+         (void)esp_xiaozhi_vision_set_endpoint(&chat->vision, NULL, NULL);
+         strlcpy(chat->vision_connection_id, routing_session, sizeof(chat->vision_connection_id));
+     }
+-    cJSON *request = cJSON_ParseWithOpts(payload, NULL, true);
+-    if (esp_xiaozhi_protocol_is_legacy_initialize(request)) {
++    cJSON *request = tool ? NULL : cJSON_ParseWithOpts(payload, NULL, true);
++    if (request && esp_xiaozhi_protocol_is_legacy_initialize(request)) {
++        chat_vision_invalidate(chat);
++        memset(&chat->vision, 0, sizeof chat->vision);
+         esp_xiaozhi_chat_note_vision(chat, request);
++        chat_vision_publish(chat);
+     }
+     cJSON_Delete(request);
+ #endif
++    if (tool) {
++        chat->worker_generation = generation;
++        mcp_activity(chat, generation, true);
++    }
+     return ESP_OK;
+ }
+ 
+ static esp_err_t esp_xiaozhi_chat_send_mcp_reply(void *ctx, const char *routing_session,
+-                                                 const char *reply_session, const char *payload)
++                                                 const char *reply_session, const char *payload, uint32_t generation)
+ {
+     esp_xiaozhi_chat_t *chat = ctx;
+-    if (!esp_xiaozhi_chat_connection_matches(chat, routing_session)) {
++    if (!esp_xiaozhi_chat_connection_matches(chat, routing_session, generation)) {
+         return ESP_ERR_INVALID_STATE;
+     }
+     cJSON *session = reply_session && reply_session[0] ? cJSON_CreateString(reply_session) : NULL;
+@@ -983,7 +1145,19 @@ static esp_err_t esp_xiaozhi_chat_send_mcp_reply(void *ctx, const char *routing_
+         return ESP_ERR_NO_MEM;
+     }
+     size_t capacity = strlen(payload) + (encoded_session ? strlen(encoded_session) : 0) + 64;
+-    char *message = malloc(capacity);
++    char *message;
++    if (generation) {
++        if (capacity > chat->worker_capacity) {
++            char *tmp = heap_caps_realloc(chat->worker_response, capacity, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
++            if (tmp) {
++                chat->worker_response = tmp;
++                chat->worker_capacity = capacity;
++            }
++        }
++        message = capacity <= chat->worker_capacity ? chat->worker_response : NULL;
++    } else {
++        message = malloc(capacity);
++    }
+     if (!message) {
+         cJSON_free(encoded_session);
+         return ESP_ERR_NO_MEM;
+@@ -994,8 +1168,9 @@ static esp_err_t esp_xiaozhi_chat_send_mcp_reply(void *ctx, const char *routing_
+         snprintf(message, capacity, "{\"type\":\"mcp\",\"payload\":%s}", payload);
+     }
+     cJSON_free(encoded_session);
+-    esp_err_t ret = esp_xiaozhi_transport_send_text(chat->transport_handle, message);
+-    free(message);
++    esp_err_t ret = esp_xiaozhi_chat_connection_matches(chat, routing_session, generation) ?
++                    esp_xiaozhi_transport_send_text(chat->transport_handle, message) : ESP_ERR_INVALID_STATE;
++    if (!generation) free(message);
+     return ret;
+ }
+ 
+@@ -1030,6 +1205,7 @@ esp_err_t esp_xiaozhi_chat_start(esp_xiaozhi_chat_handle_t chat_hd)
+             .ctx = chat, .transport_handle = chat->transport_handle,
+             .send_message = esp_xiaozhi_chat_send_mcp_reply,
+             .prepare_request = esp_xiaozhi_chat_prepare_mcp_request,
++            .finish_request = finish_mcp_request,
+         };
+         esp_mcp_mgr_config_t manager = {
+             .transport = esp_mcp_transport_xiaozhi, .config = &adapter, .instance = chat->mcp_engine,
+@@ -1053,7 +1229,9 @@ esp_err_t esp_xiaozhi_chat_start(esp_xiaozhi_chat_handle_t chat_hd)
+             goto error;
+         }
+     }
++    portENTER_CRITICAL(&s_xiaozhi_chat_lock);
+     chat->started = true;
++    portEXIT_CRITICAL(&s_xiaozhi_chat_lock);
+     ret = esp_xiaozhi_chat_start_transport(chat);
+     if (ret == ESP_OK) {
+         return ESP_OK;
+@@ -1089,7 +1267,12 @@ esp_err_t esp_xiaozhi_chat_open_audio_channel(esp_xiaozhi_chat_handle_t chat_hd,
+ 
+     ESP_RETURN_ON_ERROR(esp_xiaozhi_chat_validate_audio_params(audio), TAG, "Invalid audio parameters");
+ 
+-    if (!xiaozhi_chat->started || xiaozhi_chat->audio_channel_opened || xiaozhi_chat->hello_pending) {
++    portENTER_CRITICAL(&s_xiaozhi_chat_lock);
++    bool draining = xiaozhi_chat->audio_callbacks != 0;
++    bool available = xiaozhi_chat->started && !xiaozhi_chat->audio_channel_opened && !xiaozhi_chat->hello_pending;
++    portEXIT_CRITICAL(&s_xiaozhi_chat_lock);
++    if (draining) return ESP_ERR_NOT_FINISHED;
++    if (!available) {
+         return ESP_ERR_INVALID_STATE;
+     }
+     if (xiaozhi_chat->websocket_stopped) {
+@@ -1113,12 +1296,6 @@ esp_err_t esp_xiaozhi_chat_open_audio_channel(esp_xiaozhi_chat_handle_t chat_hd,
+         }
+     }
+ 
+-    if (!xiaozhi_chat->started || xiaozhi_chat->audio_channel_opened || xiaozhi_chat->hello_pending) {
+-        if (message_allocated) {
+-            free(message);
+-        }
+-        return ESP_ERR_INVALID_STATE;
+-    }
+     ret = esp_xiaozhi_chat_validate_hello(xiaozhi_chat, message, message_len);
+     if (ret != ESP_OK) {
+         if (message_allocated) {
+@@ -1135,27 +1312,47 @@ esp_err_t esp_xiaozhi_chat_open_audio_channel(esp_xiaozhi_chat_handle_t chat_hd,
+         }
+         return ESP_ERR_TIMEOUT;
+     }
++    xEventGroupClearBits(xiaozhi_chat->event_group_handle, ESP_XIAOZHI_CHAT_SERVER_HELLO | ESP_XIAOZHI_CHAT_HELLO_ERROR);
++    portENTER_CRITICAL(&s_xiaozhi_chat_lock);
++    if (!xiaozhi_chat->started || !xiaozhi_chat->chat_connected || xiaozhi_chat->audio_channel_opened ||
++            xiaozhi_chat->hello_poisoned || xiaozhi_chat->hello_pending) {
++        portEXIT_CRITICAL(&s_xiaozhi_chat_lock);
++        if (message_allocated) free(message);
++        return ESP_ERR_INVALID_STATE;
++    }
++    uint32_t connection = xiaozhi_chat->connection_generation;
++    if (!++xiaozhi_chat->dialogue_generation) ++xiaozhi_chat->dialogue_generation;
+     xiaozhi_chat->hello_pending = true;
+     xiaozhi_chat->error_occurred = false;
+-    memset(xiaozhi_chat->session_id, 0, sizeof(xiaozhi_chat->session_id));
+-    xEventGroupClearBits(xiaozhi_chat->event_group_handle, ESP_XIAOZHI_CHAT_SERVER_HELLO | ESP_XIAOZHI_CHAT_HELLO_ERROR);
++    xiaozhi_chat->session_id[0] = 0;
++    portEXIT_CRITICAL(&s_xiaozhi_chat_lock);
+ 
+     ret = esp_xiaozhi_transport_send_text(xiaozhi_chat->transport_handle, message);
+     if (message_allocated) {
+         free(message);
+     }
+     if (ret != ESP_OK) {
++        portENTER_CRITICAL(&s_xiaozhi_chat_lock);
+         xiaozhi_chat->hello_pending = false;
++        xiaozhi_chat->hello_poisoned = connection == xiaozhi_chat->connection_generation;
++        portEXIT_CRITICAL(&s_xiaozhi_chat_lock);
+         return ret;
+     }
+ 
+     EventBits_t bits = xEventGroupWaitBits(xiaozhi_chat->event_group_handle,
+                                            ESP_XIAOZHI_CHAT_SERVER_HELLO | ESP_XIAOZHI_CHAT_HELLO_ERROR | ESP_XIAOZHI_CHAT_CANCELLED,
+                                            pdFALSE, pdFALSE, pdMS_TO_TICKS(10000));
++    portENTER_CRITICAL(&s_xiaozhi_chat_lock);
+     xiaozhi_chat->hello_pending = false;
+-    if (!(bits & ESP_XIAOZHI_CHAT_SERVER_HELLO) ||
+-            (bits & (ESP_XIAOZHI_CHAT_HELLO_ERROR | ESP_XIAOZHI_CHAT_CANCELLED)) || !xiaozhi_chat->chat_connected) {
++    bool accepted = connection == xiaozhi_chat->connection_generation && xiaozhi_chat->chat_connected &&
++                    (bits & ESP_XIAOZHI_CHAT_SERVER_HELLO) && xiaozhi_chat->session_id[0] &&
++                    !(bits & (ESP_XIAOZHI_CHAT_HELLO_ERROR | ESP_XIAOZHI_CHAT_CANCELLED));
++    if (!accepted) {
+         xiaozhi_chat->error_occurred = true;
++        xiaozhi_chat->hello_poisoned = connection == xiaozhi_chat->connection_generation;
++    }
++    portEXIT_CRITICAL(&s_xiaozhi_chat_lock);
++    if (!accepted) {
+         esp_xiaozhi_chat_error_info_t error = {
+             .code = bits & ESP_XIAOZHI_CHAT_CANCELLED ? ESP_ERR_INVALID_STATE :
+             bits & ESP_XIAOZHI_CHAT_HELLO_ERROR ? ESP_ERR_INVALID_RESPONSE : ESP_ERR_TIMEOUT,
+@@ -1180,10 +1377,18 @@ esp_err_t esp_xiaozhi_chat_close_audio_channel(esp_xiaozhi_chat_handle_t chat_hd
+     ESP_RETURN_ON_FALSE(chat_hd, ESP_ERR_INVALID_ARG, TAG, "Invalid handle");
+ 
+     esp_xiaozhi_chat_t *xiaozhi_chat = (esp_xiaozhi_chat_t *)chat_hd;
+-    if (xiaozhi_chat->use_mqtt && xiaozhi_chat->chat_connected && strlen(xiaozhi_chat->session_id) > 0) {
++    char session[sizeof xiaozhi_chat->session_id];
++    portENTER_CRITICAL(&s_xiaozhi_chat_lock);
++    memcpy(session, xiaozhi_chat->session_id, sizeof session);
++    bool was_open = xiaozhi_chat->audio_channel_opened;
++    bool notify = xiaozhi_chat->use_mqtt && xiaozhi_chat->chat_connected && session[0];
++    xiaozhi_chat->session_id[0] = 0;
++    xiaozhi_chat->audio_channel_opened = false;
++    portEXIT_CRITICAL(&s_xiaozhi_chat_lock);
++    if (notify) {
+         cJSON *root = cJSON_CreateObject();
+         if (root) {
+-            cJSON_AddStringToObject(root, "session_id", xiaozhi_chat->session_id);
++            cJSON_AddStringToObject(root, "session_id", session);
+             cJSON_AddStringToObject(root, "type", "goodbye");
+ 
+             esp_xiaozhi_chat_send_json_message(xiaozhi_chat, root);
+@@ -1193,8 +1398,6 @@ esp_err_t esp_xiaozhi_chat_close_audio_channel(esp_xiaozhi_chat_handle_t chat_hd
+         }
+     }
+ 
+-    memset(xiaozhi_chat->session_id, 0, sizeof(xiaozhi_chat->session_id));
+-    bool was_open = xiaozhi_chat->audio_channel_opened;
+     esp_err_t close_ret = esp_xiaozhi_chat_audio_close(xiaozhi_chat);
+     if (!xiaozhi_chat->use_mqtt &&
+             (was_open || !xiaozhi_chat->chat_connected || xiaozhi_chat->error_occurred) &&
+@@ -1347,7 +1550,7 @@ esp_err_t esp_xiaozhi_chat_send_mcp(esp_xiaozhi_chat_handle_t handle, const char
+     memcpy(connection_id, chat->connection_id, sizeof(connection_id));
+     memcpy(session_id, chat->session_id, sizeof(session_id));
+     portEXIT_CRITICAL(&s_xiaozhi_chat_lock);
+-    return esp_xiaozhi_chat_send_mcp_reply(chat, connection_id, session_id, payload);
++    return esp_xiaozhi_chat_send_mcp_reply(chat, connection_id, session_id, payload, 0);
+ }
+ 
+ esp_err_t esp_xiaozhi_chat_send_audio_packet(esp_xiaozhi_chat_handle_t handle, const esp_xiaozhi_chat_audio_t *packet)
+@@ -1415,6 +1618,18 @@ esp_err_t esp_xiaozhi_chat_get_request_vision(esp_xiaozhi_chat_handle_t handle,
+     return ret;
+ }
+ 
++esp_err_t esp_xiaozhi_chat_get_tool_vision(const esp_mcp_request_context_t *request,
++                                            char *url, size_t url_size, char *token, size_t token_size)
++{
++    /* The MCP worker pins the chat until the callback has returned. */
++    esp_xiaozhi_chat_t *chat = s_xiaozhi_chat;
++    if (!chat || !request || !request->session_id || !chat->worker_generation ||
++            !esp_xiaozhi_chat_connection_matches(chat, request->session_id, chat->worker_generation))
++        return ESP_ERR_INVALID_STATE;
++    return esp_xiaozhi_chat_get_request_vision((esp_xiaozhi_chat_handle_t)chat,
++                                               request, url, url_size, token, token_size);
++}
++
+ bool esp_xiaozhi_chat_is_audio_channel_opened(esp_xiaozhi_chat_handle_t handle)
+ {
+     return handle && esp_xiaozhi_chat_is_audio_ready((esp_xiaozhi_chat_t *)handle);
+diff --git a/src/esp_xiaozhi_info.c b/src/esp_xiaozhi_info.c
+index 6e7d805..cb83100 100644
+--- a/src/esp_xiaozhi_info.c
++++ b/src/esp_xiaozhi_info.c
+@@ -574,7 +574,11 @@ static esp_err_t esp_xiaozhi_info_perform(const char *url, const char *payload,
+         ret = esp_http_client_set_post_field(http, payload, strlen(payload));
+     }
+     if (ret == ESP_OK) {
+-        ret = esp_http_client_perform(http);
++        for (unsigned attempt = 0; attempt < 3; ++attempt) {
++            ret = esp_http_client_perform(http);
++            if (ret != ESP_ERR_HTTP_EAGAIN) break;
++            ret = ESP_ERR_TIMEOUT;
++        }
+         *status = esp_http_client_get_status_code(http);
+     }
+     if (ret == ESP_OK) {
+diff --git a/src/esp_xiaozhi_mcp.c b/src/esp_xiaozhi_mcp.c
+index c994003..89b4fd0 100644
+--- a/src/esp_xiaozhi_mcp.c
++++ b/src/esp_xiaozhi_mcp.c
+@@ -4,6 +4,7 @@
+  * SPDX-License-Identifier: Apache-2.0
+  */
+ 
++#include "mosaico_task_reaper.h"
+ #include <stdlib.h>
+ #include <string.h>
+ #include <stdint.h>
+@@ -21,6 +22,7 @@
+ 
+ typedef struct {
+     uint32_t dialogue_generation;
++    bool tool;
+     const char *session;
+     const char *routing_session;
+     char payload[];
+@@ -62,14 +64,14 @@ static void esp_xiaozhi_mcp_worker(void *arg)
+         }
+         if (!__atomic_load_n(&item->stopping, __ATOMIC_ACQUIRE) &&
+                 (!item->config->prepare_request ||
+-                 item->config->prepare_request(item->config->ctx, request->routing_session, request->payload) == ESP_OK)) {
++                 item->config->prepare_request(item->config->ctx, request->routing_session, request->payload, request->dialogue_generation, request->tool) == ESP_OK)) {
+             if (strcmp(item->last_routing_session, request->routing_session)) {
+                 if (item->last_routing_session[0]) {
+                     (void)esp_mcp_mgr_clear_session_state(item->manager, item->last_routing_session);
+                 }
+                 strcpy(item->last_routing_session, request->routing_session);
+                 item->last_dialogue_generation = request->dialogue_generation;
+-            } else if (item->last_dialogue_generation != request->dialogue_generation) {
++            } else if (request->dialogue_generation && item->last_dialogue_generation != request->dialogue_generation) {
+                 (void)esp_mcp_mgr_clear_recent_request_ids(item->manager, request->routing_session);
+                 item->last_dialogue_generation = request->dialogue_generation;
+             }
+@@ -84,10 +86,13 @@ static void esp_xiaozhi_mcp_worker(void *arg)
+             if (response) {
+                 if (!__atomic_load_n(&item->stopping, __ATOMIC_ACQUIRE) && item->config->send_message) {
+                     item->config->send_message(item->config->ctx, request->routing_session,
+-                                               request->session, (const char *)response);
++                                               request->session, (const char *)response, request->dialogue_generation);
+                 }
+                 esp_mcp_mgr_req_destroy_response(item->manager, response);
+             }
++            if (request->tool && item->config->finish_request) {
++                item->config->finish_request(item->config->ctx, request->dialogue_generation);
++            }
+         }
+         free(request);
+         if (__atomic_load_n(&item->stopping, __ATOMIC_ACQUIRE)) {
+@@ -104,7 +109,7 @@ static void esp_xiaozhi_mcp_worker(void *arg)
+     xSemaphoreGive(item->mutex);
+     /* Do not access item after unlocking: stop/deinit or a new worker may run. */
+ #if CONFIG_XIAOZHI_MCP_STACK_IN_PSRAM
+-    vTaskDeleteWithCaps(NULL);
++    mosaico_task_reap_current_with_caps();
+ #else
+     vTaskDelete(NULL);
+ #endif
+@@ -112,7 +117,7 @@ static void esp_xiaozhi_mcp_worker(void *arg)
+ 
+ esp_err_t esp_xiaozhi_mcp_handle_message(esp_mcp_mgr_handle_t manager, const char *endpoint,
+                                          const char *payload, size_t length, const char *session,
+-                                         const char *routing_session, uint32_t dialogue_generation)
++                                         const char *routing_session, uint32_t dialogue_generation, bool tool)
+ {
+     esp_xiaozhi_mcp_item_t *item = s_xiaozhi_mcp;
+     if (!item || item->manager != manager || !endpoint || strcmp(endpoint, "mcp_server") ||
+@@ -127,6 +132,7 @@ esp_err_t esp_xiaozhi_mcp_handle_message(esp_mcp_mgr_handle_t manager, const cha
+         return ESP_ERR_NO_MEM;
+     }
+     request->dialogue_generation = dialogue_generation;
++    request->tool = tool;
+     memcpy(request->payload, payload, length);
+     request->payload[length] = '\0';
+     char *strings = request->payload + length + 1;
+@@ -153,12 +159,7 @@ esp_err_t esp_xiaozhi_mcp_handle_message(esp_mcp_mgr_handle_t manager, const cha
+                                                              CONFIG_XIAOZHI_MCP_WORKER_STACK_SIZE,
+                                                              item, 4, &item->task, tskNO_AFFINITY,
+                                                              MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+-        if (created != pdPASS) {
+-            created = xTaskCreatePinnedToCoreWithCaps(esp_xiaozhi_mcp_worker, "xiaozhi_mcp",
+-                                                      CONFIG_XIAOZHI_MCP_WORKER_STACK_SIZE,
+-                                                      item, 4, &item->task, tskNO_AFFINITY,
+-                                                      MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+-        }
++
+ #else
+         BaseType_t created = xTaskCreate(esp_xiaozhi_mcp_worker, "xiaozhi_mcp",
+                                          CONFIG_XIAOZHI_MCP_WORKER_STACK_SIZE,
+@@ -315,7 +316,7 @@ static esp_err_t esp_xiaozhi_mcp_emit(esp_mcp_transport_handle_t handle, const c
+     if (!item || __atomic_load_n(&item->stopping, __ATOMIC_ACQUIRE) || !item->config || !item->config->send_message) {
+         return ESP_ERR_INVALID_STATE;
+     }
+-    return item->config->send_message(item->config->ctx, session, NULL, json);
++    return item->config->send_message(item->config->ctx, session, NULL, json, 0);
+ }
+ 
+ const esp_mcp_transport_t esp_mcp_transport_xiaozhi = {
+diff --git a/src/esp_xiaozhi_mqtt.c b/src/esp_xiaozhi_mqtt.c
+index fcef015..406c795 100644
+--- a/src/esp_xiaozhi_mqtt.c
++++ b/src/esp_xiaozhi_mqtt.c
+@@ -141,7 +141,7 @@ static void esp_xiaozhi_mqtt_event(void *handler_args, esp_event_base_t base, in
+ 
+         if (strlen(mqtt->subscribe_topic) > 0) {
+             int msg_id = esp_mqtt_client_subscribe(mqtt->mqtt_client, mqtt->subscribe_topic, 0);
+-            ESP_LOGD(TAG, "Subscribed to topic %s, msg_id=%d", mqtt->subscribe_topic, msg_id);
++            ESP_LOGD(TAG, "Subscribed msg_id=%d", msg_id);
+         }
+ 
+         if (mqtt->callbacks.on_connected_callback) {
+diff --git a/src/esp_xiaozhi_udp.c b/src/esp_xiaozhi_udp.c
+index 5426a7f..0358422 100644
+--- a/src/esp_xiaozhi_udp.c
++++ b/src/esp_xiaozhi_udp.c
+@@ -4,6 +4,7 @@
+  * SPDX-License-Identifier: Apache-2.0
+  */
+ 
++#include "mosaico_task_reaper.h"
+ #include <stdlib.h>
+ #include <stdio.h>
+ #include <string.h>
+@@ -280,6 +281,7 @@ static void udp_fail(esp_xiaozhi_udp_handle_t udp, uint32_t generation, esp_err_
+     xSemaphoreTake(udp->mutex, portMAX_DELAY);
+     bool report = udp->active && udp->generation == generation;
+     if (report) {
++        if (udp->on_error) udp_io_begin_locked(udp);
+         udp->active = false;
+         udp->failed = true;
+         udp->generation++;
+@@ -296,14 +298,27 @@ static void udp_fail(esp_xiaozhi_udp_handle_t udp, uint32_t generation, esp_err_
+     xSemaphoreGive(udp->mutex);
+     if (report && udp->on_error) {
+         udp->on_error(udp->ctx, error, source);
++        xSemaphoreTake(udp->mutex, portMAX_DELAY);
++        udp_io_end_locked(udp);
++        xSemaphoreGive(udp->mutex);
+     }
+ }
+ 
++/* The server may deliver a delayed datagram from a retired media session. */
++static bool udp_accept_audio(const uint8_t *p, size_t length, const uint8_t *nonce, uint32_t last)
++{
++    if (length <= 16 || p[0] != 1 || memcmp(p + 4, nonce + 4, 4)) return false;
++    size_t size = ((size_t)p[2] << 8) | p[3];
++    uint32_t sequence;
++    memcpy(&sequence, p + 12, sizeof sequence);
++    return size <= CONFIG_XIAOZHI_UDP_MAX_AUDIO_PAYLOAD_SIZE && length == size + 16 && ntohl(sequence) > last;
++}
++
+ static void udp_worker(void *arg)
+ {
+     esp_xiaozhi_udp_handle_t udp = arg;
+     const size_t capacity = CONFIG_XIAOZHI_UDP_RECEIVE_BUFFER_SIZE;
+-    uint8_t *buffer = malloc(capacity);
++    uint8_t *buffer = heap_caps_malloc(capacity, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+     unsigned errors = 0;
+     uint32_t error_generation = 0;
+     while (buffer) {
+@@ -375,7 +390,7 @@ static void udp_worker(void *arg)
+                 uint32_t sequence;
+                 memcpy(&sequence, buffer + 12, sizeof(sequence));
+                 sequence = ntohl(sequence);
+-                if ((size_t)length == audio_length + 16 && sequence > udp->remote_sequence) {
++                if (udp_accept_audio(buffer, length, udp->nonce, udp->remote_sequence)) {
+                     uint8_t nonce[16];
+                     memcpy(nonce, buffer, 16);
+                     if (!esp_xiaozhi_chat_aes_ctr_crypt(&udp->aes, audio_length, nonce, buffer + 16, buffer + 16)) {
+@@ -417,7 +432,7 @@ static void udp_worker(void *arg)
+     free(buffer);
+     xEventGroupSetBits(udp->events, UDP_EXITED);
+ #if CONFIG_XIAOZHI_AUDIO_TASK_ALLOC_DYNAMIC
+-    vTaskDeleteWithCaps(NULL);
++    mosaico_task_reap_current_with_caps();
+ #else
+     vTaskDelete(NULL);
+ #endif
+@@ -583,14 +598,6 @@ esp_err_t esp_xiaozhi_udp_open(esp_xiaozhi_udp_handle_t udp)
+         BaseType_t created = xTaskCreatePinnedToCoreWithCaps(udp_worker, "xiaozhi_udp",
+                                                              CONFIG_XIAOZHI_AUDIO_TASK_STACK_SIZE, udp,
+                                                              CONFIG_XIAOZHI_AUDIO_TASK_PRIORITY, &udp->task, core, caps);
+-#if CONFIG_XIAOZHI_STACK_IN_PSRAM
+-        if (created != pdPASS) {
+-            created = xTaskCreatePinnedToCoreWithCaps(udp_worker, "xiaozhi_udp",
+-                                                      CONFIG_XIAOZHI_AUDIO_TASK_STACK_SIZE, udp,
+-                                                      CONFIG_XIAOZHI_AUDIO_TASK_PRIORITY, &udp->task, core,
+-                                                      MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+-        }
+-#endif
+         if (created != pdPASS) {
+             udp->task = NULL;
+         }
+@@ -614,45 +621,52 @@ esp_err_t esp_xiaozhi_udp_send(esp_xiaozhi_udp_handle_t udp, const uint8_t *data
+     if (!udp || !data || !length || length > CONFIG_XIAOZHI_UDP_MAX_AUDIO_PAYLOAD_SIZE || length > UINT16_MAX) {
+         return ESP_ERR_INVALID_ARG;
+     }
+-    uint8_t *packet = malloc(length + 16);
+-    if (!packet) {
+-        return ESP_ERR_NO_MEM;
+-    }
+-    xSemaphoreTake(udp->mutex, portMAX_DELAY);
+-    if (!udp->active || udp->socket < 0 || udp->local_sequence == UINT32_MAX) {
+-        xSemaphoreGive(udp->mutex);
+-        free(packet);
+-        return ESP_ERR_INVALID_STATE;
+-    }
+-    memcpy(packet, udp->nonce, 16);
+-    packet[0] = 1;
+-    packet[2] = length >> 8;
+-    packet[3] = length;
+-    uint32_t value = htonl(timestamp);
+-    memcpy(packet + 8, &value, 4);
+-    value = htonl(++udp->local_sequence);
+-    memcpy(packet + 12, &value, 4);
+-    uint8_t nonce[16];
+-    memcpy(nonce, packet, 16);
+-    int error = esp_xiaozhi_chat_aes_ctr_crypt(&udp->aes, length, nonce, data, packet + 16);
+-    int socket_fd = udp->socket;
+-    uint32_t generation = udp->generation;
+-    udp_io_begin_locked(udp);
+-    xSemaphoreGive(udp->mutex);
+-    int sent = error ? -1 : send(socket_fd, packet, length + 16, 0);
+-    int send_errno = !error && sent < 0 ? errno : 0;
+-    free(packet);
+-    xSemaphoreTake(udp->mutex, portMAX_DELAY);
+-    bool current = generation == udp->generation && udp->active;
+-    udp_io_end_locked(udp);
+-    xSemaphoreGive(udp->mutex);
+-    if (current && send_errno) {
+-        ESP_LOGW(TAG, "UDP send failed: errno=%d (%s)", send_errno, strerror(send_errno));
+-        if (send_errno == ENOMEM || send_errno == EAGAIN || send_errno == EWOULDBLOCK) {
+-            vTaskDelay(pdMS_TO_TICKS(UDP_SEND_BACKPRESSURE_DELAY_MS));
++    const int64_t deadline = esp_timer_get_time() + 48000;
++    /* Mosaico's voice owner has a PSRAM stack. Reuse one encrypted datagram
++     * per invocation. A nonblocking send under the socket lock cannot race
++     * close/reopen and does not need an unbounded second lock to release I/O. */
++    uint8_t packet[CONFIG_XIAOZHI_UDP_MAX_AUDIO_PAYLOAD_SIZE + 16];
++    uint32_t generation = 0;
++    for (unsigned attempt = 0; attempt < 3; ++attempt) {
++        int64_t remaining = deadline - esp_timer_get_time();
++        if (remaining <= 0) return ESP_ERR_NOT_FINISHED;
++        TickType_t wait = pdMS_TO_TICKS(remaining > 10000 ? 10 : remaining / 1000);
++        if (xSemaphoreTake(udp->mutex, wait) != pdTRUE) return ESP_ERR_NOT_FINISHED;
++        if (!udp->active || udp->socket < 0 || (attempt && generation != udp->generation) ||
++                (!attempt && udp->local_sequence == UINT32_MAX)) {
++            xSemaphoreGive(udp->mutex);
++            return ESP_ERR_INVALID_STATE;
++        }
++        if (!attempt) {
++            generation = udp->generation;
++            memcpy(packet, udp->nonce, 16);
++            packet[0] = 1;
++            packet[2] = length >> 8;
++            packet[3] = length;
++            uint32_t value = htonl(timestamp);
++            memcpy(packet + 8, &value, 4);
++            value = htonl(++udp->local_sequence);
++            memcpy(packet + 12, &value, 4);
++            uint8_t nonce[16];
++            memcpy(nonce, packet, 16);
++            if (esp_xiaozhi_chat_aes_ctr_crypt(&udp->aes, length, nonce, data, packet + 16)) {
++                xSemaphoreGive(udp->mutex);
++                return ESP_FAIL;
++            }
+         }
++        if (esp_timer_get_time() >= deadline) {
++            xSemaphoreGive(udp->mutex);
++            return ESP_ERR_NOT_FINISHED;
++        }
++        int sent = send(udp->socket, packet, length + 16, MSG_DONTWAIT);
++        int error = sent < 0 ? errno : 0;
++        xSemaphoreGive(udp->mutex);
++        if (sent >= 0) return sent == (int)length + 16 ? ESP_OK : ESP_FAIL;
++        if (error != ENOMEM && error != EAGAIN && error != EWOULDBLOCK && error != ENOBUFS) return ESP_FAIL;
++        if (attempt == 2 || esp_timer_get_time() + UDP_SEND_BACKPRESSURE_DELAY_MS * 1000 >= deadline) break;
++        vTaskDelay(pdMS_TO_TICKS(UDP_SEND_BACKPRESSURE_DELAY_MS));
+     }
+-    return current && sent == (int)length + 16 ? ESP_OK : ESP_FAIL;
++    return ESP_ERR_NOT_FINISHED;
+ }
+ 
+ bool esp_xiaozhi_udp_is_open(esp_xiaozhi_udp_handle_t udp)
+diff --git a/src/esp_xiaozhi_vision.c b/src/esp_xiaozhi_vision.c
+index f4b2166..4ec1568 100644
+--- a/src/esp_xiaozhi_vision.c
++++ b/src/esp_xiaozhi_vision.c
+@@ -5,6 +5,8 @@
+  */
+ 
+ #include <stdint.h>
++#include <limits.h>
++#include <esp_timer.h>
+ #include <stdio.h>
+ #include <string.h>
+ 
+@@ -19,29 +21,18 @@
+ 
+ #define ESP_XIAOZHI_VISION_BOUNDARY "----ESP32_CAMERA_BOUNDARY"
+ 
+-typedef struct {
+-    char *buf;
+-    size_t size;
+-    size_t len;
+-} esp_xiaozhi_vision_response_t;
+-
+-static esp_err_t esp_xiaozhi_vision_http_event_handler(esp_http_client_event_t *event)
++static esp_err_t write_part(esp_http_client_handle_t client, const uint8_t *bytes,
++                            size_t length, int64_t deadline)
+ {
+-    esp_xiaozhi_vision_response_t *ctx = (esp_xiaozhi_vision_response_t *)event->user_data;
+-    if (ctx == NULL || ctx->buf == NULL || ctx->size == 0 || event->event_id != HTTP_EVENT_ON_DATA) {
+-        return ESP_OK;
+-    }
+-
+-    size_t copy_len = event->data_len;
+-    if (ctx->len + copy_len >= ctx->size) {
+-        copy_len = ctx->size - ctx->len - 1;
++    while (length) {
++        int remaining = (int)((deadline - esp_timer_get_time()) / 1000);
++        if (remaining <= 0) return ESP_ERR_TIMEOUT;
++        if (esp_http_client_set_timeout_ms(client, remaining) != ESP_OK) return ESP_FAIL;
++        int n = esp_http_client_write(client, (const char *)bytes, length > 2048 ? 2048 : length);
++        if (n <= 0) return ESP_FAIL;
++        length -= n;
++        bytes += n;
+     }
+-    if (copy_len > 0) {
+-        memcpy(ctx->buf + ctx->len, event->data, copy_len);
+-        ctx->len += copy_len;
+-        ctx->buf[ctx->len] = '\0';
+-    }
+-
+     return ESP_OK;
+ }
+ 
+@@ -107,107 +98,70 @@ esp_err_t esp_xiaozhi_vision_explain_jpeg(const esp_xiaozhi_vision_t *vision,
+     esp_err_t ret = esp_xiaozhi_chat_get_board_info(&board_info);
+     ESP_RETURN_ON_ERROR(ret, log_tag, "Failed to get board info");
+ 
+-    const size_t boundary_len = strlen(ESP_XIAOZHI_VISION_BOUNDARY);
+-    const size_t part1_len = snprintf(NULL, 0,
+-                                      "--%s\r\n"
+-                                      "Content-Disposition: form-data; name=\"question\"\r\n"
+-                                      "\r\n"
+-                                      "%s\r\n",
+-                                      ESP_XIAOZHI_VISION_BOUNDARY, question);
+-    const size_t part2_len = snprintf(NULL, 0,
+-                                      "--%s\r\n"
+-                                      "Content-Disposition: form-data; name=\"file\"; filename=\"%s\"\r\n"
+-                                      "Content-Type: image/jpeg\r\n"
+-                                      "\r\n",
+-                                      ESP_XIAOZHI_VISION_BOUNDARY, filename);
+-    const size_t footer_len = boundary_len + 8;
+-    const size_t body_len = part1_len + part2_len + jpeg_len + footer_len;
+-
+-    uint8_t *body = (uint8_t *)heap_caps_calloc_prefer(1, body_len, 2,
+-                                                       MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT,
+-                                                       MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+-    ESP_RETURN_ON_FALSE(body != NULL, ESP_ERR_NO_MEM, log_tag, "Failed to allocate HTTP body");
+-
+-    uint8_t *cursor = body;
+-    int written = snprintf((char *)cursor, part1_len + 1,
+-                           "--%s\r\n"
+-                           "Content-Disposition: form-data; name=\"question\"\r\n"
+-                           "\r\n"
+-                           "%s\r\n",
+-                           ESP_XIAOZHI_VISION_BOUNDARY, question);
+-    if (written < 0 || (size_t)written != part1_len) {
+-        heap_caps_free(body);
+-        return ESP_FAIL;
+-    }
+-    cursor += part1_len;
+-
+-    written = snprintf((char *)cursor, part2_len + 1,
+-                       "--%s\r\n"
+-                       "Content-Disposition: form-data; name=\"file\"; filename=\"%s\"\r\n"
+-                       "Content-Type: image/jpeg\r\n"
+-                       "\r\n",
+-                       ESP_XIAOZHI_VISION_BOUNDARY, filename);
+-    if (written < 0 || (size_t)written != part2_len) {
+-        heap_caps_free(body);
+-        return ESP_FAIL;
+-    }
+-    cursor += part2_len;
+-
+-    memcpy(cursor, jpeg_data, jpeg_len);
+-    cursor += jpeg_len;
+-    memcpy(cursor, "\r\n--", 4);
+-    cursor += 4;
+-    memcpy(cursor, ESP_XIAOZHI_VISION_BOUNDARY, boundary_len);
+-    cursor += boundary_len;
+-    memcpy(cursor, "--\r\n", 4);
+-    cursor += 4;
+-
+-    esp_xiaozhi_vision_response_t resp_ctx = {
+-        .buf = out_buf,
+-        .size = buf_size,
+-        .len = 0,
+-    };
+-
++    if (strncmp(vision->explain_url, "https://", 8) || strpbrk(vision->explain_url, "\r\n ") ||
++            strpbrk(vision->explain_token, "\r\n") || strpbrk(filename, "\"\r\n") ||
++            !out_buf || buf_size < 2 || buf_size > INT_MAX || !jpeg_len || jpeg_len > INT_MAX - 2048 ||
++            strstr(question, ESP_XIAOZHI_VISION_BOUNDARY)) return ESP_ERR_INVALID_ARG;
++    char prefix[1024];
++    int header = snprintf(prefix, sizeof prefix,
++                          "--" ESP_XIAOZHI_VISION_BOUNDARY "\r\n"
++                          "Content-Disposition: form-data; name=\"question\"\r\n\r\n"
++                          "%s\r\n--" ESP_XIAOZHI_VISION_BOUNDARY "\r\n"
++                          "Content-Disposition: form-data; name=\"file\"; filename=\"%s\"\r\n"
++                          "Content-Type: image/jpeg\r\n\r\n", question, filename);
++    if (header < 0 || header >= sizeof prefix) return ESP_ERR_INVALID_SIZE;
++    static const char footer[] = "\r\n--" ESP_XIAOZHI_VISION_BOUNDARY "--\r\n";
++    const int64_t deadline = esp_timer_get_time() + 10000000;
+     esp_http_client_config_t config = {
+-        .url = vision->explain_url,
+-        .method = HTTP_METHOD_POST,
+-        .timeout_ms = 30000,
+-        .buffer_size = 2048,
+-        .buffer_size_tx = 2048,
+-        .event_handler = esp_xiaozhi_vision_http_event_handler,
+-        .user_data = (out_buf != NULL && buf_size > 0) ? &resp_ctx : NULL,
+-        .crt_bundle_attach = esp_crt_bundle_attach,
++        .url = vision->explain_url, .method = HTTP_METHOD_POST, .timeout_ms = 10000,
++        .buffer_size = 2048, .buffer_size_tx = 2048,
++        .crt_bundle_attach = esp_crt_bundle_attach, .disable_auto_redirect = true,
+     };
+-    char content_type[96];
+-    char authorization[ESP_XIAOZHI_VISION_EXPLAIN_TOKEN_LEN + 8];
+-    snprintf(content_type, sizeof(content_type), "multipart/form-data; boundary=%s", ESP_XIAOZHI_VISION_BOUNDARY);
+-
+     esp_http_client_handle_t client = esp_http_client_init(&config);
+-    if (client == NULL) {
+-        heap_caps_free(body);
+-        return ESP_FAIL;
++    if (!client) return ESP_ERR_NO_MEM;
++    ret = esp_http_client_set_header(client, "Content-Type",
++                                     "multipart/form-data; boundary=" ESP_XIAOZHI_VISION_BOUNDARY);
++    if (ret == ESP_OK) ret = esp_http_client_set_header(client, "Device-Id", board_info.mac_address);
++    if (ret == ESP_OK) ret = esp_http_client_set_header(client, "Client-Id", board_info.uuid);
++    if (ret == ESP_OK && vision->explain_token[0]) {
++        char auth[ESP_XIAOZHI_VISION_EXPLAIN_TOKEN_LEN + 8];
++        snprintf(auth, sizeof auth, "Bearer %s", vision->explain_token);
++        ret = esp_http_client_set_header(client, "Authorization", auth);
++        for (volatile char *s = auth; *s; ++s) *s = 0;
+     }
+-
+-    esp_http_client_set_header(client, "Content-Type", content_type);
+-    esp_http_client_set_header(client, "Device-Id", board_info.mac_address);
+-    esp_http_client_set_header(client, "Client-Id", board_info.uuid);
+-    if (vision->explain_token[0] != '\0') {
+-        snprintf(authorization, sizeof(authorization), "Bearer %s", vision->explain_token);
+-        esp_http_client_set_header(client, "Authorization", authorization);
++    if (ret == ESP_OK) ret = esp_http_client_open(client, header + jpeg_len + sizeof footer - 1);
++    if (ret == ESP_OK) ret = write_part(client, (const uint8_t *)prefix, header, deadline);
++    if (ret == ESP_OK) ret = write_part(client, jpeg_data, jpeg_len, deadline);
++    if (ret == ESP_OK) ret = write_part(client, (const uint8_t *)footer, sizeof footer - 1, deadline);
++    size_t used = 0;
++    int64_t size = 0;
++    if (ret == ESP_OK) {
++        int remaining = (int)((deadline - esp_timer_get_time()) / 1000);
++        ret = remaining > 0 ? esp_http_client_set_timeout_ms(client, remaining) : ESP_ERR_TIMEOUT;
+     }
+-    esp_http_client_set_post_field(client, (const char *)body, (int)(cursor - body));
+-
+-    ret = esp_http_client_perform(client);
+-    int status_code = esp_http_client_get_status_code(client);
+-    if (ret == ESP_OK && status_code == 200 && out_len != NULL) {
+-        *out_len = resp_ctx.len;
+-    } else if (ret == ESP_OK && status_code != 200) {
+-        ESP_LOGE(log_tag, "Explain HTTP status=%d", status_code);
+-        ret = ESP_FAIL;
++    if (ret == ESP_OK) {
++        size = esp_http_client_fetch_headers(client);
++        if (size < 0 || size >= (int64_t)buf_size || esp_http_client_get_status_code(client) != 200)
++            ret = ESP_ERR_INVALID_RESPONSE;
+     }
+-
++    /* Even complete responses can still have unread data cached by fetch_headers. */
++    while (ret == ESP_OK) {
++        int remaining = (int)((deadline - esp_timer_get_time()) / 1000);
++        if (remaining <= 0) { ret = ESP_ERR_TIMEOUT; break; }
++        ret = esp_http_client_set_timeout_ms(client, remaining);
++        if (ret != ESP_OK) break;
++        int n = esp_http_client_read(client, out_buf + used, buf_size - used);
++        if (n < 0 || used + n >= buf_size) { ret = ESP_ERR_INVALID_RESPONSE; break; }
++        if (!n) break;
++        used += n;
++    }
++    if (ret == ESP_OK && (!used || (size > 0 && used != (size_t)size) ||
++                          !esp_http_client_is_complete_data_received(client)))
++        ret = ESP_ERR_INVALID_RESPONSE;
++    if (ret == ESP_OK && esp_timer_get_time() > deadline) ret = ESP_ERR_TIMEOUT;
+     esp_http_client_cleanup(client);
+-    heap_caps_free(body);
+-
++    if (ret != ESP_OK) used = 0;
++    out_buf[used] = 0;
++    if (out_len) *out_len = used;
+     return ret;
+ }
+diff --git a/src/esp_xiaozhi_websocket.c b/src/esp_xiaozhi_websocket.c
+index 88df69d..ef78f4b 100644
+--- a/src/esp_xiaozhi_websocket.c
++++ b/src/esp_xiaozhi_websocket.c
+@@ -34,6 +34,25 @@ typedef struct esp_xiaozhi_websocket_s {
+     uint8_t payload_opcode;  /* 1=TEXT, 2=BINARY; 0=idle */
+ } esp_xiaozhi_websocket_t;
+ 
++/* Mosaico: bounded control latency. Sends give up after the voice owner's
++ * send timeout instead of waiting forever, and a dead connection is noticed
++ * and retried within its network and reconnect timeouts. */
++#ifdef CONFIG_MOSAICO_VOICE_WS_SEND_TIMEOUT_MS
++#define ESP_XIAOZHI_WS_SEND_TIMEOUT pdMS_TO_TICKS(CONFIG_MOSAICO_VOICE_WS_SEND_TIMEOUT_MS)
++#else
++#define ESP_XIAOZHI_WS_SEND_TIMEOUT portMAX_DELAY
++#endif
++#ifdef CONFIG_MOSAICO_VOICE_WS_NETWORK_TIMEOUT_MS
++#define ESP_XIAOZHI_WS_NETWORK_TIMEOUT_MS CONFIG_MOSAICO_VOICE_WS_NETWORK_TIMEOUT_MS
++#else
++#define ESP_XIAOZHI_WS_NETWORK_TIMEOUT_MS 0
++#endif
++#ifdef CONFIG_MOSAICO_VOICE_WS_RECONNECT_TIMEOUT_MS
++#define ESP_XIAOZHI_WS_RECONNECT_TIMEOUT_MS CONFIG_MOSAICO_VOICE_WS_RECONNECT_TIMEOUT_MS
++#else
++#define ESP_XIAOZHI_WS_RECONNECT_TIMEOUT_MS 5000
++#endif
++
+ static const char *TAG = "ESP_XIAOZHI_WEBSOCKET";
+ 
+ static esp_err_t esp_xiaozhi_websocket_map_missing_config_error(esp_err_t err, const char *field_name)
+@@ -296,7 +315,8 @@ esp_err_t esp_xiaozhi_websocket_start(esp_xiaozhi_websocket_handle_t handle)
+         .crt_bundle_attach = esp_crt_bundle_attach,
+         .disable_auto_reconnect = false,
+         .enable_close_reconnect = true,
+-        .reconnect_timeout_ms = 5000,
++        .reconnect_timeout_ms = ESP_XIAOZHI_WS_RECONNECT_TIMEOUT_MS,
++        .network_timeout_ms = ESP_XIAOZHI_WS_NETWORK_TIMEOUT_MS,
+     };
+ 
+     if (websocket->websocket_client) {
+@@ -349,7 +369,7 @@ esp_err_t esp_xiaozhi_websocket_send_text(esp_xiaozhi_websocket_handle_t handle,
+     ESP_RETURN_ON_FALSE(websocket->websocket_client, ESP_ERR_INVALID_STATE, TAG, "Websocket client not initialized");
+     ESP_RETURN_ON_FALSE(websocket->websocket_connected, ESP_ERR_INVALID_STATE, TAG, "Websocket is not connected");
+ 
+-    int sent = esp_websocket_client_send_text(websocket->websocket_client, text, strlen(text), portMAX_DELAY);
++    int sent = esp_websocket_client_send_text(websocket->websocket_client, text, strlen(text), ESP_XIAOZHI_WS_SEND_TIMEOUT);
+     if (sent != (int)strlen(text)) {
+         websocket->websocket_connected = false;
+         if (websocket->callbacks.on_disconnected_callback) {
+@@ -371,7 +391,7 @@ esp_err_t esp_xiaozhi_websocket_send_binary(esp_xiaozhi_websocket_handle_t handl
+     ESP_RETURN_ON_FALSE(websocket->websocket_client, ESP_ERR_INVALID_STATE, TAG, "Websocket client not initialized");
+     ESP_RETURN_ON_FALSE(websocket->websocket_connected, ESP_ERR_INVALID_STATE, TAG, "Websocket is not connected");
+ 
+-    int sent = esp_websocket_client_send_bin(websocket->websocket_client, (const char *)data, data_len, portMAX_DELAY);
++    int sent = esp_websocket_client_send_bin(websocket->websocket_client, (const char *)data, data_len, ESP_XIAOZHI_WS_SEND_TIMEOUT);
+     if (sent != (int)data_len) {
+         websocket->websocket_connected = false;
+         if (websocket->callbacks.on_disconnected_callback) {
+diff --git a/src/priv_include/esp_xiaozhi_mcp.h b/src/priv_include/esp_xiaozhi_mcp.h
+index 304f329..402fe7a 100644
+--- a/src/priv_include/esp_xiaozhi_mcp.h
++++ b/src/priv_include/esp_xiaozhi_mcp.h
+@@ -21,8 +21,9 @@ extern "C" {
+ typedef struct {
+     void *ctx;                                  /*!< Context for callbacks */
+     esp_xiaozhi_transport_handle_t transport_handle; /*!< Borrowed transport owned by chat */
+-    esp_err_t (*send_message)(void *ctx, const char *routing_session, const char *reply_session, const char *payload);
+-    esp_err_t (*prepare_request)(void *ctx, const char *routing_session, const char *payload);
++    esp_err_t (*send_message)(void *ctx, const char *routing_session, const char *reply_session, const char *payload, uint32_t generation);
++    esp_err_t (*prepare_request)(void *ctx, const char *routing_session, const char *payload, uint32_t generation, bool tool);
++    void (*finish_request)(void *ctx, uint32_t generation);
+ } esp_xiaozhi_mcp_config_t;
+ 
+ /**
+@@ -40,6 +41,7 @@ extern const esp_mcp_transport_t esp_mcp_transport_xiaozhi;
+  * @param[in] session_id           Audio session ID for wrapping response (can be NULL)
+  * @param[in] routing_session      Connection routing identifier
+  * @param[in] dialogue_generation  Dialogue generation counter for request ID cache isolation
++ * @param[in] tool                 True only for tools/call
+  *
+  * @return
+  *       - ESP_OK                On success
+@@ -53,7 +55,7 @@ esp_err_t esp_xiaozhi_mcp_handle_message(esp_mcp_mgr_handle_t mgr_handle,
+                                          size_t payload_len,
+                                          const char *session_id,
+                                          const char *routing_session,
+-                                         uint32_t dialogue_generation);
++                                         uint32_t dialogue_generation, bool tool);
+ 
+ #ifdef __cplusplus
+ }

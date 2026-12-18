@@ -1,0 +1,100 @@
+name: Mosaico IDEA SDK CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  host-sim:
+    name: Native Host Simulator & Unit Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout (with esp-mosaico-utils submodule)
+        uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install host build and test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang cmake ninja-build libfreetype-dev zlib1g-dev patch
+          python3 -m pip install --upgrade numpy pillow
+
+      - name: Configure and build native host tests
+        run: |
+          CC=clang CXX=clang++ cmake -G Ninja -S sim -B sim/build \
+            -DPython3_EXECUTABLE="$(which python3)"
+          cmake --build sim/build --target mosaico_fast_build -j
+
+      - name: Run fast CTest suite (native C, runtime, font, scheduler, voice, wake, vendor, iris)
+        run: |
+          ctest --test-dir sim/build -j 4 --output-on-failure --no-tests=error -L '^fast$'
+
+      - name: Build and run standalone Canvas App integration demo
+        run: |
+          CC=clang CXX=clang++ cmake -G Ninja -S examples/canvas_app_demo -B examples/canvas_app_demo/build
+          cmake --build examples/canvas_app_demo/build -j
+          ctest --test-dir examples/canvas_app_demo/build --output-on-failure --no-tests=error
+
+  python-and-gates:
+    name: Release Gates, Vendor Integrity & Python Tooling
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout (with esp-mosaico-utils submodule)
+        uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install Python test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends patch zsh
+          python3 -m pip install --upgrade numpy pillow
+
+      - name: Verify release metadata, vendor patches, and Iris source pin
+        run: |
+          python3 tools/verify_release_metadata.py
+          python3 tools/verify_vendor_sources.py
+          python3 tools/verify_iris_source_pin.py
+
+      - name: Run SDK Python tooling unit tests (excluding Playwright browser tests)
+        run: |
+          python3 - <<'PY'
+          import pathlib, sys, unittest
+
+          tools_dir = pathlib.Path("tools").resolve()
+          sys.path.insert(0, str(tools_dir))
+          loader = unittest.TestLoader()
+          suite = unittest.TestSuite()
+          skip = {"test_claw_channels_browser.py", "test_provisioning_portal_browser.py"}
+          if not pathlib.Path("managed_components/espressif__cjson/cJSON/cJSON.c").is_file():
+              skip |= {
+                  "test_mcp_tool_arguments.py",
+                  "test_xiaozhi_upgrade.py",
+                  "test_xiaozhi_wire.py",
+              }
+          for path in sorted(tools_dir.glob("test_*.py")):
+              if path.name in skip:
+                  continue
+              suite.addTests(loader.loadTestsFromName(path.stem))
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          sys.exit(0 if result.wasSuccessful() else 1)
+          PY

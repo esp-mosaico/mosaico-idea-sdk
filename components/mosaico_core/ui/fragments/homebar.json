@@ -1,0 +1,7 @@
+{
+ "fragment": "homebar",
+ "note": "S3 home bar (the LVGL UI's, the parity reference): a plain pill, a 72 x 4 white fill with radius 2 at (204, 464) at LVGL's opacity 108, shown at once and hidden with a native fade of its fill (250 ms). On GSP it does not follow a stroke: LVGL stretches, shifts and lifts it under a page or Home drag, which GSP's page flow owns natively (docs/GSP-UI-ARCHITECTURE.md).",
+ "objects": [
+  {"type": "rect", "name": "homebar", "x": 204, "y": 464, "w": 72, "h": 4, "radius": 2, "bg_color": "#FFFFFF", "opacity": {"default": 0, "min": 0, "max": 255}, "hidden": true, "bind": "homebar_visible", "bind_target": "visible"}
+ ]
+}

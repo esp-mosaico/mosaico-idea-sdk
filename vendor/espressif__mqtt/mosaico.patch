@@ -1,0 +1,60 @@
+diff -ruN a/CMakeLists.txt b/CMakeLists.txt
+--- a/CMakeLists.txt	2026-09-28 20:38:55
++++ b/CMakeLists.txt	2026-09-28 20:40:22
+@@ -10,5 +10,6 @@
+                     PRIV_INCLUDE_DIRS ${CMAKE_CURRENT_LIST_DIR}/lib/include
+                     REQUIRES esp_event tcp_transport
+                     PRIV_REQUIRES esp_timer http_parser esp_hw_support heap
++                                  mosaico_task  # Mosaico: the WithCaps task reaper
+                     KCONFIG ${CMAKE_CURRENT_LIST_DIR}/Kconfig
+                     )
+diff -ruN a/mqtt_client.c b/mqtt_client.c
+--- a/mqtt_client.c	2026-09-28 20:38:55
++++ b/mqtt_client.c	2026-09-28 20:40:22
+@@ -4,6 +4,12 @@
+ #include "esp_err.h"
+ #include "esp_log.h"
+ #include "esp_heap_caps.h"
++#if MOSAICO_MQTT_TASK_STACK_IN_PSRAM
++/* Mosaico: the worker stack lives in PSRAM; the WithCaps task is reaped by
++ * mosaico_task, never deleted from itself. */
++#include "freertos/idf_additions.h"
++#include "mosaico_task_reaper.h"
++#endif
+ #include "esp_transport.h"
+ #include "mqtt_client.h"
+ #include "mqtt_client_priv.h"
+@@ -1839,7 +1845,11 @@
+     client->state = MQTT_STATE_DISCONNECTED;
+     xEventGroupSetBits(client->status_bits, STOPPED_BIT);
+ 
++#if MOSAICO_MQTT_TASK_STACK_IN_PSRAM
++    mosaico_task_reap_current_with_caps();
++#else
+     vTaskDelete(NULL);
++#endif
+ }
+ 
+ esp_err_t esp_mqtt_client_start(esp_mqtt_client_handle_t client)
+@@ -1857,13 +1867,21 @@
+     esp_err_t err = ESP_OK;
+ #if MQTT_CORE_SELECTION_ENABLED
+     ESP_LOGD(TAG, "Core selection enabled on %u", MQTT_TASK_CORE);
++#if MOSAICO_MQTT_TASK_STACK_IN_PSRAM
++    if (xTaskCreatePinnedToCoreWithCaps(esp_mqtt_task, "mqtt_task", client->config->task_stack, client, client->config->task_prio, &client->task_handle, MQTT_TASK_CORE, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdTRUE) {
++#else
+     if (xTaskCreatePinnedToCore(esp_mqtt_task, "mqtt_task", client->config->task_stack, client, client->config->task_prio, &client->task_handle, MQTT_TASK_CORE) != pdTRUE) {
++#endif
+         ESP_LOGE(TAG, "Error create mqtt task");
+         err = ESP_FAIL;
+     }
+ #else
+     ESP_LOGD(TAG, "Core selection disabled");
++#if MOSAICO_MQTT_TASK_STACK_IN_PSRAM
++    if (xTaskCreateWithCaps(esp_mqtt_task, "mqtt_task", client->config->task_stack, client, client->config->task_prio, &client->task_handle, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdTRUE) {
++#else
+     if (xTaskCreate(esp_mqtt_task, "mqtt_task", client->config->task_stack, client, client->config->task_prio, &client->task_handle) != pdTRUE) {
++#endif
+         ESP_LOGE(TAG, "Error create mqtt task");
+         err = ESP_FAIL;
+     }

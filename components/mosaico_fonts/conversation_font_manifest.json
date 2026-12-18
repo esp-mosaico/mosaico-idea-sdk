@@ -1,0 +1,45 @@
+{
+  "source": {
+    "url": "https://raw.githubusercontent.com/78/xiaozhi-fonts/fa91766d7a029d4ccf153a63e7a5a1d984a742a2/ttf/noto-qwen.ttf",
+    "sha256": "fbfd59a573a459abe932eb4aa58b5a8de860eb121b3ef20bcd4055afdd650a96",
+    "license": "SIL OFL 1.1"
+  },
+  "converter": {
+    "repository": "https://github.com/78/lv_font_conv.git",
+    "revision": "c420999fe79adb0bc2a480c4a64fd33fc6e34519"
+  },
+  "coverage": {
+    "source": "source/conversation-codepoints.json",
+    "count": 6651,
+    "derivedFrom": "font_noto_common_22_4.bin",
+    "derivedSha256": "d7f5cc4155b80ec8bb434174d9dad5aeef371e812c0de226f475a256da3681fd"
+  },
+  "sizePx": 24,
+  "bpp": 4,
+  "rasteriserOutput": {
+    "file": "font_noto_common_24_4.bin",
+    "note": "The converter's CBIN (not committed): the glyph store file `store` is imported from it, and records its name and SHA-256 as its origin.",
+    "bytes": 1757060,
+    "crc32": "efd18e31",
+    "sha256": "41080e225c0f7cb81b311991fe81464c5ce1b779385e1d533db87a8bea937828",
+    "lineHeight": 30
+  },
+  "store": "glyphs/font_noto_common_24_4.mgf",
+  "gsp": {
+    "note": "The same glyphs as a GSP font catalog, built at build time and written to `font` (components/mosaico_fonts/FONT-SOURCE.md). No binary is committed: cmake/mosaico_gsp_bundle.cmake builds it from `store` plus `fallback`, and tools/mosaico_font_catalog.py checks it against the `font` partition. The sizes here are what a build produces, and what the partition is sized for.",
+    "proxy": "gsp/mosaico_conversation_24.ttf",
+    "fallback": {
+      "font": "glyphs/mosaico_body_24.mgf",
+      "codepoints": [
+        "U+76F9",
+        "U+7BDD"
+      ]
+    },
+    "glyphs": 6651,
+    "packGlyphs": 6652,
+    "packBytes": 3728128,
+    "catalogBytes": 3728192,
+    "packSha256": "7bbeff5e88a85b0e7c7c2d85a95820de717cc35b910a79b1d95484575a2a58cd",
+    "gate": "tools/gsp_conversation_font.py"
+  }
+}

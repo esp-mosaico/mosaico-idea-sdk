@@ -1,0 +1,4 @@
+interface:
+  display_name: "IDF Low-Noise Build"
+  short_description: "Bounded ESP-IDF builds with retained full logs"
+  default_prompt: "Use $idf-low-noise-build to build this ESP-IDF profile and diagnose failures."

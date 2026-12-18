@@ -1,0 +1,9 @@
+/** Generated from product.json. Do not edit. */
+
+#include "mosaico_product_assets.h"
+
+mmap_assets_config_t mosaico_product_assets_config_default(void)
+{
+    const mmap_assets_config_t config = MOSAICO_PRODUCT_ASSETS_CONFIG_DEFAULT();
+    return config;
+}

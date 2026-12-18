@@ -1,0 +1,15 @@
+{
+  "screen": {
+    "width": 480,
+    "height": 480
+  },
+  "regions": [
+    {
+      "id": "content",
+      "x": 32,
+      "y": 96,
+      "width": 416,
+      "height": 288
+    }
+  ]
+}

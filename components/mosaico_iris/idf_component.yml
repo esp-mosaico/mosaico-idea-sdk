@@ -1,0 +1,10 @@
+version: "2.3.0"
+description: ESP-Iris application integration for the esp-mosaico-utils retained Recovery
+dependencies:
+  idf: ">=6.1"
+  # One source of truth: the same esp-mosaico-utils revision provides the
+  # ESP-Iris component, the Recovery feed/contract and mosaico.py.
+  esp_iris:
+    git: https://github.com/esp-mosaico/esp-mosaico-utils.git
+    version: "6dd96954673960832a04c0d0b315a72cff4a69e6"
+    path: ESP-Iris/components/esp_iris

@@ -1,0 +1,2948 @@
+--- a/application/edge_agent/components/app_config/app_config.c
++++ b/application/edge_agent/components/app_config/app_config.c
+@@ -414,7 +414,7 @@
+ esp_err_t app_config_init(void)
+ {
+     esp_err_t err = settings_store_init(&(settings_store_config_t) {
+-        .namespace_name = "app",
++        .namespace_name = "claw_app",
+     });
+     if (err != ESP_OK) {
+         return err;
+@@ -487,6 +487,10 @@
+     }
+ 
+     for (size_t i = 0; i < sizeof(s_fields) / sizeof(s_fields[0]); ++i) {
++        /* The paired channel endpoint commits whole credentials independently.
++         * Never write legacy copies from a stale settings or agent snapshot. */
++        if (s_fields[i].offset >= offsetof(app_config_t, qq_app_id) &&
++            s_fields[i].offset <= offsetof(app_config_t, wechat_account_id)) continue;
+         esp_err_t err = settings_store_set_string(s_fields[i].key,
+                                                   app_config_field_cptr(config, &s_fields[i]));
+         if (err != ESP_OK) {
+--- a/application/edge_agent/components/app_config/include/app_config.h
++++ b/application/edge_agent/components/app_config/include/app_config.h
+@@ -15,9 +15,9 @@
+ #define APP_CONFIG_STR_LEN        320
+ #define APP_CONFIG_TIMEZONE_LEN   32
+ 
+-#define APP_WIFI_SSID             CONFIG_APP_WIFI_SSID
+-#define APP_WIFI_PASSWORD         CONFIG_APP_WIFI_PASSWORD
+-#define APP_SEARCH_HTTP_ALLOWLIST CONFIG_APP_SEARCH_HTTP_ALLOWLIST
++#define APP_WIFI_SSID             ""
++#define APP_WIFI_PASSWORD         ""
++#define APP_SEARCH_HTTP_ALLOWLIST ""
+ 
+ typedef struct {
+     char wifi_ssid[APP_CONFIG_STR_LEN];
+--- a/application/edge_agent/components/http_server/CMakeLists.txt
++++ b/application/edge_agent/components/http_server/CMakeLists.txt
+@@ -2,7 +2,7 @@
+ set(FRONTEND_DIST_HTML_GZ      "${FRONTEND_SOURCE_DIR}/dist/index.html.gz")
+ set(FRONTEND_PUBLIC_FAVICON_ICO  "${FRONTEND_SOURCE_DIR}/public/favicon.ico")
+ 
+-if(NOT EXISTS "${FRONTEND_DIST_HTML_GZ}")
++if(MOSAICO_WITH_CLAW_WEB AND NOT EXISTS "${FRONTEND_DIST_HTML_GZ}")
+     message(FATAL_ERROR
+         "\n"
+         "Frontend bundle not found: ${FRONTEND_DIST_HTML_GZ}\n"
+@@ -40,6 +40,11 @@
+     list(APPEND http_server_requires lua_module_http_server)
+ endif()
+ 
++if(NOT MOSAICO_WITH_CLAW_WEB AND NOT CMAKE_BUILD_EARLY_EXPANSION)
++    idf_component_register(INCLUDE_DIRS "include" REQUIRES ${http_server_requires})
++    return()
++endif()
++
+ idf_component_register(
+     SRCS
+         ${http_server_srcs}
+--- a/application/edge_agent/components/http_server/frontend_source/src/api/client.ts
++++ b/application/edge_agent/components/http_server/frontend_source/src/api/client.ts
+@@ -122,9 +122,6 @@
+   status?: string;
+   message?: string;
+   qr_data_url?: string;
+-  /** Returned only when `completed=true` – the actual WeChat token. The
+-   * frontend must display this for user review and save it explicitly. */
+-  token?: string;
+   account_id?: string;
+   user_id?: string;
+   base_url?: string;
+@@ -375,34 +372,6 @@
+   return new Blob(parts, { type: 'application/x-tar' });
+ }
+ 
+-export async function startWechatLogin(accountId: string, force = true) {
+-  return request<WechatLoginStatus>(
+-    '/api/wechat/login/start',
+-    {
+-      method: 'POST',
+-      headers: { 'Content-Type': 'application/json' },
+-      body: JSON.stringify({ account_id: accountId, force }),
+-    },
+-    'Failed to start WeChat login',
+-  );
+-}
+-
+-export async function pollWechatLoginStatus() {
+-  return request<WechatLoginStatus>(
+-    '/api/wechat/login/status',
+-    undefined,
+-    'Failed to read WeChat login status',
+-  );
+-}
+-
+-export async function cancelWechatLogin() {
+-  return request<WechatLoginStatus>(
+-    '/api/wechat/login/cancel',
+-    { method: 'POST' },
+-    'Failed to cancel WeChat login',
+-  );
+-}
+-
+ export async function restartDevice() {
+   return request<{ ok?: boolean; message?: string }>(
+     '/api/restart',
+--- a/application/edge_agent/components/http_server/frontend_source/src/components/layout/LanguageSwitcher.tsx
++++ b/application/edge_agent/components/http_server/frontend_source/src/components/layout/LanguageSwitcher.tsx
+@@ -3,7 +3,7 @@
+ import { currentLocale, LOCALES, setLocale, t } from '../../i18n';
+ 
+ const iconButtonClass =
+-  'inline-flex items-center justify-center w-8 h-8 rounded-[var(--radius-sm)] border border-[var(--color-border-subtle)] text-[var(--color-text-secondary)] hover:bg-white/[0.04] hover:border-white/[0.12] hover:text-[var(--color-text-primary)] transition';
++  'hidden sm:inline-flex items-center justify-center w-8 h-8 rounded-[var(--radius-sm)] border border-[var(--color-border-subtle)] text-[var(--color-text-secondary)] hover:bg-white/[0.04] hover:border-white/[0.12] hover:text-[var(--color-text-primary)] transition';
+ 
+ function GitHubIcon() {
+   return (
+@@ -84,7 +84,7 @@
+           aria-expanded={open()}
+         >
+           <Languages class="w-4 h-4" />
+-          <span>{currentLabel()}</span>
++          <span class="whitespace-nowrap">{currentLabel()}</span>
+           <svg width="10" height="10" viewBox="0 0 10 10" fill="none" class="opacity-75">
+             <path
+               d="M2.5 4L5 6.5L7.5 4"
+--- a/application/edge_agent/components/http_server/frontend_source/src/components/layout/Layout.tsx
++++ b/application/edge_agent/components/http_server/frontend_source/src/components/layout/Layout.tsx
+@@ -101,7 +101,7 @@
+           slot={() => <LanguageSwitcher />}
+         />
+         <main class="flex-1 overflow-auto">
+-          <div class="max-w-5xl mx-auto w-full p-4 sm:p-6">{props.children}</div>
++          <div class="max-w-5xl mx-auto w-full p-4 sm:p-6"><div id="mosaico-provider" />{props.children}</div>
+         </main>
+       </div>
+     </div>
+--- a/application/edge_agent/components/http_server/frontend_source/src/pages/ImPage.tsx
++++ b/application/edge_agent/components/http_server/frontend_source/src/pages/ImPage.tsx
+@@ -1,607 +1,213 @@
+-import {
+-  batch,
+-  createEffect,
+-  createSignal,
+-  onCleanup,
+-  Show,
+-  type Component,
+-  type JSX,
+-  type Setter,
+-} from 'solid-js';
+-import { type SetStoreFunction } from 'solid-js/store';
++import { createEffect, createSignal, For, onCleanup, onMount, Show, type Component } from 'solid-js';
+ import { generate } from 'lean-qr';
+-import { t } from '../i18n';
+-import type { AppConfig, WechatLoginStatus } from '../api/client';
+-import { cancelWechatLogin, pollWechatLoginStatus, startWechatLogin } from '../api/client';
+-import { createConfigTab } from '../state/configTab';
+-import { TabShell } from '../components/layout/TabShell';
+-import { PageHeader } from '../components/ui/PageHeader';
+-import { TextInput, SelectInput } from '../components/ui/FormField';
+-import { SavePanel } from '../components/ui/SavePanel';
++import type { WechatLoginStatus } from '../api/client';
+ import { Button } from '../components/ui/Button';
+-import { Banner } from '../components/ui/Banner';
+-import { pushToast } from '../state/toast';
+-
+-type ImForm = {
+-  wechat_token: string;
+-  wechat_base_url: string;
+-  wechat_cdn_base_url: string;
+-  wechat_account_id: string;
+-  qq_app_id: string;
+-  qq_app_secret: string;
+-  qq_msg_type: string;
+-  feishu_app_id: string;
+-  feishu_app_secret: string;
+-  tg_bot_token: string;
++import { currentLocale } from '../i18n';
++
++const channels = ['wechat', 'feishu', 'qq', 'telegram'] as const;
++type Channel = typeof channels[number];
++type Row = { configured: boolean; id: string; state: string; type?: string };
++type Snapshot = { channels: Record<Channel, Row>; agent: string; restart_required: boolean };
++const tr = (cn: string, en: string) => currentLocale() === 'zh-cn' ? cn : en;
++const labels: Record<string, [string, string]> = {
++  unconfigured: ['未配置', 'Not configured'], starting: ['连接中', 'Connecting'],
++  connected: ['已连接', 'Connected'], inactive: ['服务未启动', 'Service inactive'],
++  network_error: ['网络异常', 'Network error'], auth_error: ['凭据验证失败', 'Authentication failed'],
++  service_error: ['服务响应异常', 'Service error'], restart_required: ['已保存，等待重启', 'Saved, restart pending'],
++  running: ['运行中', 'Running'], start_error: ['启动失败', 'Startup failed'],
++  storage_error: ['存储不可用', 'Storage unavailable'], webim_error: ['网页聊天启动失败', 'WebIM failed'],
+ };
+-
+-/* ── Shared styles ──────────────────────────────────────────────────── */
+-
+-const ROW_CLASS =
+-  'flex items-center gap-3 py-3 px-5 hover:bg-white/[0.015] transition-colors select-none';
+-
+-/* ── Platform row ───────────────────────────────────────────────────── */
+-
+-type PlatformRowProps = {
+-  label: string;
+-  /** Non-empty identifier field means "configured". */
+-  configured: boolean;
+-  open: boolean;
+-  onToggle: () => void;
+-  onDelete: () => void;
+-  children: JSX.Element;
++function label(key: string) {
++  return labels[key] ? tr(...labels[key]) : tr('正在读取', 'Checking');
++}
++
++async function api<T>(path: string, body?: object): Promise<T> {
++  const response = await fetch('/api/' + path, body ? {
++    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
++  } : { cache: 'no-store' });
++  if (!response.ok) throw new Error(response.status === 400 ?
++    tr('凭据无效、过长或二维码已失效，请重新输入或扫码。', 'Invalid credentials or expired code. Try again.') :
++    tr('请求失败，请检查连接后重试。', 'Request failed. Check your connection and retry.'));
++  return response.json();
++}
++
++const ChannelForm: Component<{ channel: Channel; row: Row; saved: (s: Snapshot) => void }> = props => {
++  const name = props.channel;
++  const wechat = name === 'wechat';
++  const app = name === 'feishu' || name === 'qq';
++  const [id, setId] = createSignal(props.row.id);
++  const [type, setType] = createSignal(props.row.type || '0');
++  const [secret, setSecret] = createSignal('');
++  const [busy, setBusy] = createSignal(false);
++  const [error, setError] = createSignal('');
++  const [qr, setQr] = createSignal<WechatLoginStatus>();
++  let generation = 0;
++  let timer: number | undefined;
++  const cancel = async () => {
++    ++generation;
++    clearTimeout(timer);
++    const session = qr()?.session_key;
++    setQr(undefined);
++    if (session) {
++      try { await api('wechat/login/cancel', { session_key: session }); }
++      catch { setError(tr('取消未确认，请重新生成二维码。', 'Could not confirm cancellation. Start again.')); }
++    }
++  };
++  onCleanup(() => { void cancel(); });
++  const scan = async () => {
++    const current = ++generation;
++    setBusy(true);
++    setError('');
++    try {
++      const started = await api<WechatLoginStatus>('wechat/login/start', { force: true });
++      const session = started.session_key;
++      if (!session) throw new Error(tr('未取得扫码会话', 'No QR session'));
++      if (current !== generation) {
++        await api('wechat/login/cancel', { session_key: session });
++        return;
++      }
++      setQr(started);
++      const poll = async () => {
++        try {
++          const status = await api<WechatLoginStatus>('wechat/login/status');
++          if (current !== generation) return;
++          if (status.session_key !== session || (!status.active && !status.completed)) {
++            setQr(undefined);
++            setError(tr('二维码已失效，请重试。', 'QR session expired. Try again.'));
++            return;
++          }
++          setQr(status);
++          if (!status.completed) timer = window.setTimeout(poll, 1500);
++        } catch (e) {
++          if (current !== generation) return;
++          setError((e as Error).message);
++          void cancel();
++        }
++      };
++      timer = window.setTimeout(poll, 700);
++    } catch (e) { if (current === generation) setError((e as Error).message); }
++    finally { if (current === generation) setBusy(false); }
++  };
++
++  const valid = () => wechat ? !!qr()?.completed : (!app || !!id().trim()) &&
++    !!secret().trim() && secret().trim() !== '********' && (app || secret().includes(':'));
++  const save = async (action: 'save' | 'unbind') => {
++    if (busy() || (action === 'save' && !valid())) return;
++    if (action === 'unbind' && !window.confirm(tr('确认解绑？重启后停止此渠道。', 'Unbind this channel? Stops after restart.'))) return;
++    setBusy(true);
++    setError('');
++    try {
++      const fields = action === 'unbind' ? {} : wechat ? { session_key: qr()?.session_key } :
++        { id: id().trim(), secret: secret().trim(), type: type() };
++      const snapshot = await api<Snapshot>('channels', { channel: name, action, ...fields });
++      ++generation;
++      clearTimeout(timer);
++      setSecret('');
++      setId(snapshot.channels[name].id);
++      setQr(undefined);
++      props.saved(snapshot);
++    } catch (e) { setError((e as Error).message); }
++    finally { setBusy(false); }
++  };
++
++  let canvas!: HTMLCanvasElement;
++  createEffect(() => {
++    const data = qr()?.qr_data_url;
++    if (data && canvas && !qr()?.completed) generate(data).toCanvas(canvas);
++  });
++  const input = 'block w-full min-w-0 rounded-md border border-white/20 bg-transparent p-2 mt-1';
++  return <div class="space-y-3 p-4 pt-0">
++    <Show when={wechat}>
++      <Show when={!qr()}><Button disabled={busy()} onClick={scan}>{tr('生成二维码', 'Generate QR code')}</Button></Show>
++      <canvas ref={canvas} hidden={!qr()?.qr_data_url || qr()?.completed} class="max-w-full w-48 bg-white p-2" style={{ 'image-rendering': 'pixelated' }} />
++      <Show when={qr()}>
++        <p role="status">{qr()?.completed ? tr('扫码成功，请确认绑定。', 'Scan successful. Confirm to bind.') :
++          qr()?.status === 'scanned' ? tr('请在微信确认登录。', 'Confirm in WeChat.') :
++          qr()?.qr_data_url ? tr('使用微信扫码', 'Scan with WeChat') : tr('正在获取二维码…', 'Preparing QR code…')}</p>
++      </Show>
++    </Show>
++    <Show when={app}>
++      <label class="block">App ID<input class={input} value={id()} autocomplete="off" disabled={busy()}
++        onInput={e => { setId(e.currentTarget.value); setSecret(''); }} /></label>
++    </Show>
++    <Show when={!wechat}>
++      <label class="block">{app ? 'App Secret' : 'Bot Token'}
++        <input class={input} type="password" autocomplete="new-password" value={secret()} disabled={busy()}
++          onInput={e => setSecret(e.currentTarget.value)} /></label>
++      <Show when={app && props.row.configured}>
++        <p class="text-sm">{tr('修改应用时请重新输入对应密钥。', 'Enter the matching secret to update the app.')}</p>
++      </Show>
++      <Show when={name === 'qq'}>
++        <select aria-label="QQ" class={input} value={type()} onChange={e => setType(e.currentTarget.value)}>
++          <option value="0">{tr('纯文本', 'Plain text')}</option><option value="2">Markdown</option>
++        </select>
++      </Show>
++    </Show>
++    <Show when={error()}><p role="alert" class="text-red-400">{error()}</p></Show>
++    <div class="flex flex-wrap gap-2">
++      <Show when={!wechat || qr()?.completed}>
++        <Button variant="primary" disabled={busy() || !valid()} onClick={() => save('save')}>
++          {wechat ? tr('确认绑定', 'Confirm binding') : tr('保存', 'Save')}
++        </Button>
++      </Show>
++      <Show when={qr()}><Button disabled={busy()} onClick={cancel}>{tr('取消', 'Cancel')}</Button></Show>
++      <Show when={props.row.configured}>
++        <Button variant="danger-ghost" disabled={busy()} onClick={() => save('unbind')}>{tr('解绑', 'Unbind')}</Button>
++      </Show>
++    </div>
++  </div>;
+ };
+ 
+-const ChevronIcon: Component<{ open: boolean }> = (props) => (
+-  <svg
+-    class={[
+-      'w-3.5 h-3.5 transition-transform duration-150 shrink-0',
+-      props.open ? 'rotate-90' : '',
+-    ].join(' ')}
+-    viewBox="0 0 24 24"
+-    fill="none"
+-    stroke="currentColor"
+-    stroke-width="2.5"
+-    stroke-linecap="round"
+-    stroke-linejoin="round"
+-    aria-hidden="true"
+-  >
+-    <path d="M9 6l6 6-6 6" />
+-  </svg>
+-);
+-
+-const PlatformRow: Component<PlatformRowProps> = (props) => (
+-  <div>
+-    {/* Header row — always clickable */}
+-    <div
+-      class={[ROW_CLASS, 'cursor-pointer'].join(' ')}
+-      onClick={props.onToggle}
+-      role="button"
+-      aria-expanded={props.open}
+-      tabIndex={0}
+-      onKeyDown={(e) => {
+-        if (e.key === 'Enter' || e.key === ' ') {
+-          e.preventDefault();
+-          props.onToggle();
+-        }
+-      }}
+-    >
+-      <span class="flex-1 flex items-center gap-2 min-w-0">
+-        <span class="text-[0.9rem] font-semibold text-[var(--color-text-primary)] truncate">
+-          {props.label}
+-        </span>
+-        <Show
+-          when={props.configured}
+-          fallback={
+-            <span class="text-[0.75rem] text-[var(--color-text-muted)] italic">
+-              {t('imNotConfigured')}
+-            </span>
+-          }
+-        >
+-          <span class="inline-flex items-center gap-1 text-[0.74rem] font-medium text-emerald-400 bg-emerald-500/10 px-1.5 py-0.5 rounded-full">
+-            <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block" />
+-          </span>
+-        </Show>
+-      </span>
+-
+-      {/* Right-side: delete (configured) or just chevron */}
+-      <div class="flex items-center gap-2 text-[var(--color-text-muted)]">
+-        <Show when={props.configured}>
+-          <Button
+-            size="xs"
+-            variant="ghost"
+-            onClick={(e) => {
+-              e.stopPropagation();
+-              props.onDelete();
+-            }}
+-          >
+-            {t('imClearConf')}
+-          </Button>
+-        </Show>
+-        <ChevronIcon open={props.open} />
+-      </div>
+-    </div>
+-
+-    <Show when={props.open}>
+-      <div class="px-5 pb-5 pt-1 bg-white/[0.015] border-t border-[var(--color-border-subtle)]">
+-        {props.children}
+-      </div>
+-    </Show>
+-  </div>
+-);
+-
+-/* ── WeChat config panel ────────────────────────────────────────────── */
+-
+-type WechatConfigProps = {
+-  form: ImForm;
+-  setForm: SetStoreFunction<ImForm>;
+-  onLoginComplete: (data: WechatLoginStatus) => void;
++export const ImPage: Component = () => {
++  const [snapshot, setSnapshot] = createSignal<Snapshot>();
++  const [open, setOpen] = createSignal<Channel>();
++  const [error, setError] = createSignal('');
++  let revision = 0;
++  let reading = false;
++  const refresh = async () => {
++    if (reading || document.hidden) return;
++    reading = true;
++    const current = revision;
++    try {
++      const next = await api<Snapshot>('channels');
++      if (current === revision) { setSnapshot(next); setError(''); }
++    } catch (e) { setError((e as Error).message); }
++    finally { reading = false; }
++  };
++  onMount(() => {
++    void refresh();
++    const timer = window.setInterval(() => { if (!error()) void refresh(); }, 5000);
++    onCleanup(() => clearInterval(timer));
++  });
++  const saved = (next: Snapshot) => {
++    ++revision;
++    setSnapshot(next);
++    setError('');
++    window.dispatchEvent(new Event('mosaico-channels'));
++  };
++  const names = () => ({ wechat: tr('微信', 'WeChat'), feishu: tr('飞书', 'Feishu'), qq: 'QQ', telegram: 'Telegram' });
++  return <section class="space-y-3 min-w-0">
++    <h2 class="font-semibold text-lg">{tr('消息渠道', 'Messaging channels')}</h2>
++    <Show when={error()}><p role="alert">{error()} <Button onClick={refresh}>{tr('重试', 'Retry')}</Button></p></Show>
++    <Show when={snapshot()}>
++      <p role="status" class="text-sm">Agent · {label(snapshot()!.agent)}</p>
++      <Show when={snapshot()!.agent === 'inactive'}>
++        <p>{tr('启用聊天需要选择 Claw 并重启设备。', 'Select Claw and restart to enable chat.')}</p>
++      </Show>
++      <Show when={snapshot()!.restart_required}>
++        <p>{tr('重启后应用更改，当前连接在重启前继续运行。', 'Changes apply on restart. Existing connections stay active until then.')}</p>
++      </Show>
++      <For each={channels}>{name => {
++        const row = () => snapshot()!.channels[name];
++        return <article data-channel={name} class="rounded-lg border border-white/15">
++          <button class="w-full p-4 text-left flex flex-wrap justify-between items-center gap-2" aria-expanded={open() === name}
++            onClick={() => setOpen(open() === name ? undefined : name)}>
++            <strong>{names()[name]}</strong>
++            <span class="text-sm" classList={{ 'text-green-400': row().state === 'connected' }}>{label(row().state)}</span>
++          </button>
++          <Show when={open() === name}><ChannelForm channel={name} row={row()} saved={saved} /></Show>
++        </article>;
++      }}</For>
++    </Show>
++  </section>;
+ };
+-
+-const WechatConfig: Component<WechatConfigProps> = (props) => {
+-  const [showAdvanced, setShowAdvanced] = createSignal(false);
+-
+-  const handleLoginComplete = (data: WechatLoginStatus) => {
+-    /* Expand advanced so user can see filled fields */
+-    setShowAdvanced(true);
+-    props.onLoginComplete(data);
+-  };
+-
+-  return (
+-    <div class="flex flex-col gap-3 pt-2">
+-      <WechatQrPanel onComplete={handleLoginComplete} />
+-
+-      {/* Advanced settings toggle */}
+-      <button
+-        type="button"
+-        class="flex items-center gap-1.5 text-[0.82rem] text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] transition-colors w-fit"
+-        onClick={() => setShowAdvanced((v) => !v)}
+-        aria-expanded={showAdvanced()}
+-      >
+-        <ChevronIcon open={showAdvanced()} />
+-        <span>{t('imAdvancedSettings')}</span>
+-      </button>
+-
+-      <Show when={showAdvanced()}>
+-        <div class="grid gap-3 sm:grid-cols-2 pt-1">
+-          <TextInput
+-            type="password"
+-            label={t('wechatToken')}
+-            value={props.form.wechat_token}
+-            onInput={(e) => props.setForm('wechat_token', e.currentTarget.value)}
+-          />
+-          <TextInput
+-            label={t('wechatAccountId')}
+-            placeholder={t('wechatAccountIdPlaceholder') as string}
+-            value={props.form.wechat_account_id}
+-            onInput={(e) => props.setForm('wechat_account_id', e.currentTarget.value)}
+-          />
+-          <TextInput
+-            label={t('wechatBaseUrl')}
+-            placeholder={t('wechatBaseUrlPlaceholder') as string}
+-            value={props.form.wechat_base_url}
+-            onInput={(e) => props.setForm('wechat_base_url', e.currentTarget.value)}
+-          />
+-          <TextInput
+-            label={t('wechatCdnBaseUrl')}
+-            placeholder={t('wechatCdnBaseUrlPlaceholder') as string}
+-            value={props.form.wechat_cdn_base_url}
+-            onInput={(e) => props.setForm('wechat_cdn_base_url', e.currentTarget.value)}
+-          />
+-        </div>
+-      </Show>
+-    </div>
+-  );
+-};
+-
+-/* ── WeChat QR login panel ──────────────────────────────────────────── */
+-
+-const WechatQrPanel: Component<{ onComplete: (data: WechatLoginStatus) => void }> = (props) => {
+-  const [status, setStatus] = createSignal<WechatLoginStatus | null>(null);
+-  const [busy, setBusy] = createSignal(false);
+-  const [error, setError] = createSignal<string | null>(null);
+-  let canvasRef: HTMLCanvasElement | undefined;
+-  let pollTimer: ReturnType<typeof setTimeout> | null = null;
+-
+-  const stopPolling = () => {
+-    if (pollTimer) {
+-      clearTimeout(pollTimer);
+-      pollTimer = null;
+-    }
+-  };
+-
+-  const renderQr = (data?: string) => {
+-    if (!canvasRef) return;
+-    if (!data) {
+-      canvasRef.getContext('2d')?.clearRect(0, 0, canvasRef.width, canvasRef.height);
+-      return;
+-    }
+-    try {
+-      generate(data).toCanvas(canvasRef);
+-    } catch {
+-      /* ignore render errors */
+-    }
+-  };
+-
+-  const applyStatus = (data: WechatLoginStatus) => {
+-    setStatus(data);
+-    setError(null);
+-    renderQr(data.qr_data_url);
+-    if (data.completed && data.token) {
+-      stopPolling();
+-      props.onComplete(data);
+-    }
+-  };
+-
+-  const poll = async () => {
+-    try {
+-      const data = await pollWechatLoginStatus();
+-      applyStatus(data);
+-      if (data.active && !data.completed) {
+-        pollTimer = setTimeout(poll, 1500);
+-      }
+-    } catch (err) {
+-      setError((err as Error).message);
+-      stopPolling();
+-    }
+-  };
+-
+-  /* Poll once on mount to restore any in-progress session. */
+-  poll();
+-
+-  onCleanup(stopPolling);
+-
+-  const startLogin = async () => {
+-    setBusy(true);
+-    setError(null);
+-    stopPolling();
+-    try {
+-      const data = await startWechatLogin('', true);
+-      applyStatus(data);
+-      pollTimer = setTimeout(poll, 1000);
+-    } catch (err) {
+-      setError((err as Error).message);
+-    } finally {
+-      setBusy(false);
+-    }
+-  };
+-
+-  const cancelLogin = async () => {
+-    setBusy(true);
+-    setError(null);
+-    stopPolling();
+-    try {
+-      await cancelWechatLogin();
+-      setStatus({ status: 'cancelled', message: t('wechatLoginCancelledMsg') as string });
+-      renderQr('');
+-    } catch (err) {
+-      setError((err as Error).message);
+-    } finally {
+-      setBusy(false);
+-    }
+-  };
+-
+-  const statusText = () => {
+-    const s = status()?.status;
+-    return s ? (t('wechatLoginStatusPrefix') as string) + s : (t('wechatLoginStatus') as string);
+-  };
+-
+-  return (
+-    <div class="flex flex-col gap-3">
+-      {/* Controls */}
+-      <div class="flex items-center justify-between gap-3 flex-wrap">
+-        <p class="text-[0.82rem] text-[var(--color-text-muted)] m-0">{statusText()}</p>
+-        <div class="flex gap-2">
+-          <Button size="sm" variant="secondary" onClick={startLogin} disabled={busy()}>
+-            {t('wechatLoginGenerate')}
+-          </Button>
+-          <Button
+-            size="sm"
+-            variant="secondary"
+-            onClick={cancelLogin}
+-            disabled={busy() || !status()?.active}
+-          >
+-            {t('wechatLoginCancel')}
+-          </Button>
+-        </div>
+-      </div>
+-
+-      <Banner kind="error" message={error() ?? undefined} />
+-      <Banner kind="info" message={status()?.message ?? undefined} />
+-
+-      <Show when={status()?.qr_data_url}>
+-        <div class="flex flex-col items-center gap-2 py-2">
+-          <canvas
+-            ref={canvasRef}
+-            class="block w-full max-w-[200px] rounded-xl bg-white p-2.5"
+-            style={{ 'image-rendering': 'pixelated' }}
+-          />
+-          <a
+-            href={status()!.qr_data_url!}
+-            target="_blank"
+-            rel="noopener noreferrer"
+-            class="text-[0.82rem] text-[var(--color-accent-soft)] hover:underline"
+-          >
+-            {t('wechatLoginOpenLink')}
+-          </a>
+-        </div>
+-      </Show>
+-
+-      <p class="text-[0.76rem] text-[var(--color-text-muted)] leading-relaxed m-0">
+-        {t('wechatLoginNote')}
+-      </p>
+-    </div>
+-  );
+-};
+-
+-/* ── Main page ──────────────────────────────────────────────────────── */
+-
+-export const ImPage: Component = () => {
+-  const tab = createConfigTab<ImForm>({
+-    tab: 'im',
+-    groups: ['im'],
+-    toForm: (config: Partial<AppConfig>) => ({
+-      wechat_token: config.wechat_token ?? '',
+-      wechat_base_url: config.wechat_base_url ?? '',
+-      wechat_cdn_base_url: config.wechat_cdn_base_url ?? '',
+-      wechat_account_id: config.wechat_account_id ?? '',
+-      qq_app_id: config.qq_app_id ?? '',
+-      qq_app_secret: config.qq_app_secret ?? '',
+-      qq_msg_type: config.qq_msg_type ?? '0',
+-      feishu_app_id: config.feishu_app_id ?? '',
+-      feishu_app_secret: config.feishu_app_secret ?? '',
+-      tg_bot_token: config.tg_bot_token ?? '',
+-    }),
+-    fromForm: (form) => ({
+-      wechat_token: form.wechat_token,
+-      wechat_base_url: form.wechat_base_url.trim(),
+-      wechat_cdn_base_url: form.wechat_cdn_base_url.trim(),
+-      wechat_account_id: form.wechat_account_id.trim(),
+-      qq_app_id: form.qq_app_id.trim(),
+-      qq_app_secret: form.qq_app_secret,
+-      qq_msg_type: form.qq_msg_type,
+-      feishu_app_id: form.feishu_app_id.trim(),
+-      feishu_app_secret: form.feishu_app_secret,
+-      tg_bot_token: form.tg_bot_token.trim(),
+-    }),
+-  });
+-  const [validationError, setValidationError] = createSignal<string | null>(null);
+-
+-  createEffect(() => {
+-    void tab.form.wechat_token;
+-    void tab.form.wechat_base_url;
+-    void tab.form.wechat_cdn_base_url;
+-    void tab.form.wechat_account_id;
+-    void tab.form.qq_app_id;
+-    void tab.form.qq_app_secret;
+-    void tab.form.qq_msg_type;
+-    void tab.form.feishu_app_id;
+-    void tab.form.feishu_app_secret;
+-    void tab.form.tg_bot_token;
+-    setValidationError(null);
+-  });
+-
+-  /* Per-platform open state */
+-  const [openSet, setOpenSet] = createSignal(new Set<string>());
+-  const isOpen = (id: string) => openSet().has(id);
+-  const toggle = (id: string) =>
+-    setOpenSet((prev) => {
+-      const next = new Set(prev);
+-      if (next.has(id)) next.delete(id);
+-      else next.add(id);
+-      return next;
+-    });
+-  const close = (id: string) =>
+-    setOpenSet((prev) => {
+-      const next = new Set(prev);
+-      next.delete(id);
+-      return next;
+-    });
+-
+-  /* Derived "configured" states */
+-  const isWechatConfigured = () => !!tab.form.wechat_token.trim();
+-  const isQqConfigured = () => !!tab.form.qq_app_id.trim();
+-  const isFeishuConfigured = () => !!tab.form.feishu_app_id.trim();
+-  const isTelegramConfigured = () => !!tab.form.tg_bot_token.trim();
+-
+-  const clearPlatform = (
+-    id: string,
+-    fields: (keyof ImForm)[],
+-    setFn: (key: keyof ImForm, val: string) => void,
+-  ) => {
+-    fields.forEach((f) => setFn(f, ''));
+-    close(id);
+-  };
+-
+-  const setField = (key: keyof ImForm, value: string) => tab.setForm(key as any, value);
+-
+-  /* WeChat QR login completed → populate form fields, panel is already open */
+-  const onWechatLoginComplete = (data: WechatLoginStatus) => {
+-    batch(() => {
+-      if (data.token) tab.setForm('wechat_token', data.token);
+-      if (data.base_url) tab.setForm('wechat_base_url', data.base_url);
+-      if (data.account_id) tab.setForm('wechat_account_id', data.account_id);
+-    });
+-    pushToast(t('imWechatCredsFilled') as string, 'info', 6000);
+-  };
+-
+-  const validatePlatform = (label: string, fields: Array<[string, string]>) => {
+-    const hasAny = fields.some(([value]) => value.trim().length > 0);
+-    if (!hasAny) return null;
+-    const missing = fields.filter(([value]) => value.trim().length === 0).map(([, name]) => name);
+-    if (missing.length === 0) return null;
+-    return (t('imValidationIncompletePlatform') as string)
+-      .replace('{platform}', label)
+-      .replace('{fields}', missing.join(' / '));
+-  };
+-
+-  const validateWechat = () => {
+-    const token = tab.form.wechat_token.trim();
+-    const baseUrl = tab.form.wechat_base_url.trim();
+-    const cdnBaseUrl = tab.form.wechat_cdn_base_url.trim();
+-    const accountId = tab.form.wechat_account_id.trim();
+-    const normalizedAccountId = accountId.toLowerCase();
+-
+-    const onlyDefaultPrefill =
+-      !token && !!baseUrl && !!cdnBaseUrl && (!accountId || normalizedAccountId === 'default');
+-
+-    if (onlyDefaultPrefill) return null;
+-
+-    const startedConfig = !!token || !!accountId;
+-    if (!startedConfig) return null;
+-
+-    const missing = [
+-      !token ? (t('wechatToken') as string) : null,
+-      !baseUrl ? (t('wechatBaseUrl') as string) : null,
+-      !cdnBaseUrl ? (t('wechatCdnBaseUrl') as string) : null,
+-      !accountId ? (t('wechatAccountId') as string) : null,
+-    ].filter((value): value is string => !!value);
+-
+-    if (missing.length === 0) return null;
+-
+-    return (t('imValidationIncompletePlatform') as string)
+-      .replace('{platform}', t('imWechatTitle') as string)
+-      .replace('{fields}', missing.join(' / '));
+-  };
+-
+-  const handleSave = async () => {
+-    const message =
+-      validateWechat() ??
+-      validatePlatform(t('imQqTitle') as string, [
+-        [tab.form.qq_app_id, t('qqAppId') as string],
+-        [tab.form.qq_app_secret, t('qqAppSecret') as string],
+-      ]) ??
+-      validatePlatform(t('imFeishuTitle') as string, [
+-        [tab.form.feishu_app_id, t('feishuAppId') as string],
+-        [tab.form.feishu_app_secret, t('feishuAppSecret') as string],
+-      ]) ??
+-      validatePlatform(t('imTelegramTitle') as string, [
+-        [tab.form.tg_bot_token, t('tgBotToken') as string],
+-      ]);
+-
+-    if (message) {
+-      setValidationError(message);
+-      pushToast(message, 'error', 5000);
+-      return;
+-    }
+-
+-    await tab.save();
+-  };
+-
+-  return (
+-    <TabShell>
+-      <PageHeader title={t('navIm') as string} description={t('sectionIm') as string} />
+-
+-      <Show when={validationError() ?? tab.error()}>
+-        <div class="px-5 pt-4">
+-          <Banner kind="error" message={validationError() ?? tab.error() ?? undefined} />
+-        </div>
+-      </Show>
+-
+-      {/* Platform list — flat rows with dividers, no card borders */}
+-      <div class="divide-y divide-[var(--color-border-subtle)] mt-2">
+-        {/* WeChat */}
+-        <PlatformRow
+-          label={t('imWechatTitle') as string}
+-          configured={isWechatConfigured()}
+-          open={isOpen('wechat')}
+-          onToggle={() => toggle('wechat')}
+-          onDelete={() =>
+-            clearPlatform(
+-              'wechat',
+-              ['wechat_token', 'wechat_base_url', 'wechat_cdn_base_url', 'wechat_account_id'],
+-              setField,
+-            )
+-          }
+-        >
+-          <WechatConfig
+-            form={tab.form}
+-            setForm={tab.setForm}
+-            onLoginComplete={onWechatLoginComplete}
+-          />
+-        </PlatformRow>
+-
+-        {/* QQ */}
+-        <PlatformRow
+-          label={t('imQqTitle') as string}
+-          configured={isQqConfigured()}
+-          open={isOpen('qq')}
+-          onToggle={() => toggle('qq')}
+-          onDelete={() => clearPlatform('qq', ['qq_app_id', 'qq_app_secret'], setField)}
+-        >
+-          <div class="grid gap-3 sm:grid-cols-2 pt-2">
+-            <TextInput
+-              label={t('qqAppId')}
+-              value={tab.form.qq_app_id}
+-              onInput={(e) => tab.setForm('qq_app_id', e.currentTarget.value)}
+-            />
+-            <TextInput
+-              type="password"
+-              label={t('qqAppSecret')}
+-              value={tab.form.qq_app_secret}
+-              onInput={(e) => tab.setForm('qq_app_secret', e.currentTarget.value)}
+-            />
+-            <SelectInput
+-              label={t('qqMsgType')}
+-              value={tab.form.qq_msg_type}
+-              onChange={(e) => tab.setForm('qq_msg_type', e.currentTarget.value)}
+-            >
+-              <option value="0">{t('qqMsgTypePlain')}</option>
+-              <option value="2">{t('qqMsgTypeMarkdown')}</option>
+-            </SelectInput>
+-          </div>
+-        </PlatformRow>
+-
+-        {/* Feishu */}
+-        <PlatformRow
+-          label={t('imFeishuTitle') as string}
+-          configured={isFeishuConfigured()}
+-          open={isOpen('feishu')}
+-          onToggle={() => toggle('feishu')}
+-          onDelete={() => clearPlatform('feishu', ['feishu_app_id', 'feishu_app_secret'], setField)}
+-        >
+-          <div class="grid gap-3 sm:grid-cols-2 pt-2">
+-            <TextInput
+-              label={t('feishuAppId')}
+-              value={tab.form.feishu_app_id}
+-              onInput={(e) => tab.setForm('feishu_app_id', e.currentTarget.value)}
+-            />
+-            <TextInput
+-              type="password"
+-              label={t('feishuAppSecret')}
+-              value={tab.form.feishu_app_secret}
+-              onInput={(e) => tab.setForm('feishu_app_secret', e.currentTarget.value)}
+-            />
+-          </div>
+-        </PlatformRow>
+-
+-        {/* Telegram */}
+-        <PlatformRow
+-          label={t('imTelegramTitle') as string}
+-          configured={isTelegramConfigured()}
+-          open={isOpen('telegram')}
+-          onToggle={() => toggle('telegram')}
+-          onDelete={() => clearPlatform('telegram', ['tg_bot_token'], setField)}
+-        >
+-          <div class="pt-2">
+-            <TextInput
+-              full
+-              type="password"
+-              label={t('tgBotToken')}
+-              value={tab.form.tg_bot_token}
+-              onInput={(e) => tab.setForm('tg_bot_token', e.currentTarget.value)}
+-            />
+-          </div>
+-        </PlatformRow>
+-      </div>
+-
+-      <SavePanel
+-        dirty={tab.dirty()}
+-        saving={tab.saving()}
+-        onSave={() => handleSave().catch(() => undefined)}
+-        onDiscard={tab.discard}
+-        note={t('restartHint') as string}
+-      />
+-    </TabShell>
+-  );
+-};
+--- a/application/edge_agent/components/http_server/frontend_source/src/pages/SetupWizardPage.tsx
++++ b/application/edge_agent/components/http_server/frontend_source/src/pages/SetupWizardPage.tsx
+@@ -5,27 +5,21 @@
+   createMemo,
+   createSignal,
+   Match,
+-  onCleanup,
+   onMount,
+   Switch,
+   type Component,
+ } from 'solid-js';
+ import { createStore } from 'solid-js/store';
+-import { generate } from 'lean-qr';
+-import type { AppConfig, WechatLoginStatus } from '../api/client';
+-import {
+-  cancelWechatLogin,
+-  pollWechatLoginStatus,
+-  saveConfigPatch,
+-  startWechatLogin,
+-} from '../api/client';
++import type { AppConfig } from '../api/client';
++import { saveConfigPatch } from '../api/client';
++import { ImPage } from './ImPage';
+ import { LanguageSwitcher } from '../components/layout/LanguageSwitcher';
+ import { Banner } from '../components/ui/Banner';
+ import { Button } from '../components/ui/Button';
+ import { TextInput } from '../components/ui/FormField';
+ import { LabelLink } from '../components/ui/LabelLink';
+ import { getProviderLinks, TAVILY_API_KEY_URL } from '../constants/externalLinks';
+-import { t } from '../i18n';
++import { t, currentLocale } from '../i18n';
+ import { appConfig, ensureConfigGroups, patchConfigLocal } from '../state/config';
+ import { pushToast } from '../state/toast';
+ 
+@@ -56,7 +50,6 @@
+   | 'minimax_cn'
+   | 'openai_compatible'
+   | 'anthropic_compatible';
+-type PlatformId = 'wechat' | 'feishu' | 'qq' | 'telegram';
+ 
+ type LlmForm = {
+   llm_api_key: string;
+@@ -74,18 +67,6 @@
+   llm_image_remote_url_only: string;
+ };
+ 
+-type ImForm = {
+-  wechat_token: string;
+-  wechat_base_url: string;
+-  wechat_cdn_base_url: string;
+-  wechat_account_id: string;
+-  qq_app_id: string;
+-  qq_app_secret: string;
+-  feishu_app_id: string;
+-  feishu_app_secret: string;
+-  tg_bot_token: string;
+-};
+-
+ type SearchForm = {
+   search_brave_key: string;
+   search_tavily_key: string;
+@@ -232,8 +213,6 @@
+   'anthropic_compatible',
+ ];
+ 
+-const PLATFORM_ORDER: PlatformId[] = ['wechat', 'feishu', 'qq', 'telegram'];
+-const WECHAT_DEFAULT_CDN_BASE_URL = 'https://novac2c.cdn.weixin.qq.com/c2c';
+ 
+ function llmFromConfig(config: Partial<AppConfig>): LlmForm {
+   return {
+@@ -250,20 +229,6 @@
+     llm_supports_tools: config.llm_supports_tools ?? 'false',
+     llm_supports_vision: config.llm_supports_vision ?? 'false',
+     llm_image_remote_url_only: config.llm_image_remote_url_only ?? 'false',
+-  };
+-}
+-
+-function imFromConfig(config: Partial<AppConfig>): ImForm {
+-  return {
+-    wechat_token: config.wechat_token ?? '',
+-    wechat_base_url: config.wechat_base_url ?? '',
+-    wechat_cdn_base_url: config.wechat_cdn_base_url ?? '',
+-    wechat_account_id: config.wechat_account_id ?? '',
+-    qq_app_id: config.qq_app_id ?? '',
+-    qq_app_secret: config.qq_app_secret ?? '',
+-    feishu_app_id: config.feishu_app_id ?? '',
+-    feishu_app_secret: config.feishu_app_secret ?? '',
+-    tg_bot_token: config.tg_bot_token ?? '',
+   };
+ }
+ 
+@@ -304,222 +269,14 @@
+   }
+ }
+ 
+-function selectedPlatformsFromForm(form: ImForm): PlatformId[] {
+-  const out: PlatformId[] = [];
+-  if (isWechatConfiguredLikeIm(form)) {
+-    out.push('wechat');
+-  }
+-  if (form.feishu_app_id.trim() || form.feishu_app_secret.trim()) out.push('feishu');
+-  if (form.qq_app_id.trim() || form.qq_app_secret.trim()) out.push('qq');
+-  if (form.tg_bot_token.trim()) out.push('telegram');
+-  return out;
+-}
+-
+-function platformLabel(id: PlatformId): string {
+-  switch (id) {
+-    case 'wechat':
+-      return t('imWechatTitle') as string;
+-    case 'feishu':
+-      return t('imFeishuTitle') as string;
+-    case 'qq':
+-      return t('imQqTitle') as string;
+-    case 'telegram':
+-      return t('imTelegramTitle') as string;
+-  }
+-}
+-
+-function isWechatConfiguredLikeIm(form: ImForm): boolean {
+-  const token = form.wechat_token.trim();
+-  const baseUrl = form.wechat_base_url.trim();
+-  const cdnBaseUrl = form.wechat_cdn_base_url.trim();
+-  const accountId = form.wechat_account_id.trim();
+-  const normalizedAccountId = accountId.toLowerCase();
+-
+-  const onlyDefaultPrefill =
+-    !token && !!baseUrl && !!cdnBaseUrl && (!accountId || normalizedAccountId === 'default');
+-
+-  if (onlyDefaultPrefill) return false;
+-  return !!token || !!accountId;
+-}
+-
+-function isHttpUrl(value: string): boolean {
+-  try {
+-    const url = new URL(value);
+-    return url.protocol === 'http:' || url.protocol === 'https:';
+-  } catch {
+-    return false;
+-  }
+-}
+-
+-function isTelegramToken(value: string): boolean {
+-  return /^\d+:[A-Za-z0-9_-]{20,}$/.test(value);
+-}
+-
+-const WechatWizardPanel: Component<{
+-  configured: boolean;
+-  accountId: string;
+-  onConfigured: (data: WechatLoginStatus) => void;
+-}> = (props) => {
+-  const [status, setStatus] = createSignal<WechatLoginStatus | null>(null);
+-  const [busy, setBusy] = createSignal(false);
+-  const [error, setError] = createSignal<string | null>(null);
+-  let canvasRef: HTMLCanvasElement | undefined;
+-  let pollTimer: ReturnType<typeof setTimeout> | null = null;
+-
+-  const stopPolling = () => {
+-    if (pollTimer) {
+-      clearTimeout(pollTimer);
+-      pollTimer = null;
+-    }
+-  };
+-
+-  const renderQr = (data?: string) => {
+-    if (!canvasRef) return;
+-    if (!data) {
+-      canvasRef.getContext('2d')?.clearRect(0, 0, canvasRef.width, canvasRef.height);
+-      return;
+-    }
+-    try {
+-      generate(data).toCanvas(canvasRef);
+-    } catch {
+-      /* ignore render errors */
+-    }
+-  };
+-
+-  const applyStatus = (data: WechatLoginStatus) => {
+-    setStatus(data);
+-    setError(null);
+-    renderQr(data.qr_data_url);
+-    if (data.completed && data.token) {
+-      stopPolling();
+-      props.onConfigured(data);
+-    }
+-  };
+-
+-  const poll = async () => {
+-    try {
+-      const data = await pollWechatLoginStatus();
+-      applyStatus(data);
+-      if (data.active && !data.completed) {
+-        pollTimer = setTimeout(poll, 1500);
+-      }
+-    } catch (err) {
+-      setError((err as Error).message);
+-      stopPolling();
+-    }
+-  };
+-
+-  onMount(() => {
+-    void poll();
+-  });
+-
+-  onCleanup(stopPolling);
+-
+-  const startLogin = async () => {
+-    setBusy(true);
+-    setError(null);
+-    stopPolling();
+-    try {
+-      const data = await startWechatLogin('', true);
+-      applyStatus(data);
+-      pollTimer = setTimeout(poll, 1000);
+-    } catch (err) {
+-      setError((err as Error).message);
+-    } finally {
+-      setBusy(false);
+-    }
+-  };
+-
+-  const cancelLogin = async () => {
+-    setBusy(true);
+-    setError(null);
+-    stopPolling();
+-    try {
+-      await cancelWechatLogin();
+-      setStatus({ status: 'cancelled', message: t('wechatLoginCancelledMsg') as string });
+-      renderQr('');
+-    } catch (err) {
+-      setError((err as Error).message);
+-    } finally {
+-      setBusy(false);
+-    }
+-  };
+-
+-  const statusText = () => {
+-    const s = status()?.status;
+-    return s ? (t('wechatLoginStatusPrefix') as string) + s : (t('wechatLoginStatus') as string);
+-  };
+-
+-  return (
+-    <div class="flex flex-col gap-4 mt-4">
+-      <Show
+-        when={!props.configured}
+-        fallback={
+-          <Banner kind="success">
+-            <div class="flex flex-wrap items-center justify-between gap-2">
+-              <span>{t('setupWechatConfigured')}</span>
+-              <span class="font-mono text-[0.8rem] text-[var(--color-text-primary)]">
+-                AccountID: {props.accountId || (t('sysInfoNone') as string)}
+-              </span>
+-            </div>
+-          </Banner>
+-        }
+-      >
+-        <>
+-          <div class="flex items-center justify-between gap-3 flex-wrap">
+-            <p class="text-[0.82rem] text-[var(--color-text-muted)] m-0">{statusText()}</p>
+-            <div class="flex gap-2">
+-              <Button size="sm" variant="secondary" onClick={startLogin} disabled={busy()}>
+-                {t('wechatLoginGenerate')}
+-              </Button>
+-              <Button
+-                size="sm"
+-                variant="secondary"
+-                onClick={cancelLogin}
+-                disabled={busy() || !status()?.active}
+-              >
+-                {t('wechatLoginCancel')}
+-              </Button>
+-            </div>
+-          </div>
+-
+-          <Banner kind="error" message={error() ?? undefined} />
+-
+-          <Show when={status()?.qr_data_url}>
+-            <div class="flex flex-col items-center gap-2 py-2">
+-              <canvas
+-                ref={canvasRef}
+-                class="block w-full max-w-[200px] rounded-xl bg-white p-2.5"
+-                style={{ 'image-rendering': 'pixelated' }}
+-              />
+-              <a
+-                href={status()!.qr_data_url!}
+-                target="_blank"
+-                rel="noopener noreferrer"
+-                class="text-[0.82rem] text-[var(--color-accent-soft)] hover:underline"
+-              >
+-                {t('wechatLoginOpenLink')}
+-              </a>
+-            </div>
+-          </Show>
+-        </>
+-      </Show>
+-    </div>
+-  );
+-};
+-
+ export const SetupWizardPage: Component<SetupWizardPageProps> = (props) => {
+   const [step, setStep] = createSignal(0);
+   const [loading, setLoading] = createSignal(true);
+   const [saving, setSaving] = createSignal(false);
+   const [error, setError] = createSignal<string | null>(null);
+   const [llmForm, setLlmForm] = createStore<LlmForm>(llmFromConfig({}));
+-  const [imForm, setImForm] = createStore<ImForm>(imFromConfig({}));
+   const [searchForm, setSearchForm] = createStore<SearchForm>(searchFromConfig({}));
+   const [provider, setProvider] = createSignal<ProviderKey>('openai');
+-  const [selectedPlatforms, setSelectedPlatforms] = createSignal<PlatformId[]>([]);
+-  const [wechatAdvancedOpen, setWechatAdvancedOpen] = createSignal(false);
+-  const isWechatConfigured = createMemo(() => isWechatConfiguredLikeIm(imForm));
+ 
+   onMount(async () => {
+     setLoading(true);
+@@ -539,11 +296,10 @@
+     }
+ 
+     try {
+-      await ensureConfigGroups(['llm', 'im', 'search']);
++      await ensureConfigGroups(['llm', 'search']);
+       batch(() => {
+         const config = appConfig();
+         const nextLlm = llmFromConfig(config);
+-        const nextIm = imFromConfig(config);
+         const hasAnyLlmConfig = [
+           nextLlm.llm_api_key,
+           nextLlm.llm_model,
+@@ -551,12 +307,7 @@
+           nextLlm.llm_base_url,
+         ].some((value) => value.trim().length > 0);
+         setLlmForm(nextLlm);
+-        setImForm(nextIm);
+         setSearchForm(searchFromConfig(config));
+-        setSelectedPlatforms(selectedPlatformsFromForm(nextIm));
+-        setWechatAdvancedOpen(
+-          !!(nextIm.wechat_token || nextIm.wechat_base_url || nextIm.wechat_account_id),
+-        );
+         if (!hasAnyLlmConfig) {
+           applyPreset('openai');
+         }
+@@ -575,9 +326,6 @@
+     { title: t('setupStepDone') as string, description: t('setupStepDoneDesc') as string },
+   ]);
+ 
+-  const remainingPlatforms = createMemo(() =>
+-    PLATFORM_ORDER.filter((id) => !selectedPlatforms().includes(id)),
+-  );
+   const providerLinks = createMemo(() => getProviderLinks(provider()));
+ 
+   const applyPreset = (key: ProviderKey) => {
+@@ -656,275 +404,12 @@
+     });
+   };
+ 
+-  const validatePlatform = (label: string, fields: Array<[string, string]>) => {
+-    const hasAny = fields.some(([value]) => value.trim().length > 0);
+-    if (!hasAny) return null;
+-    const missing = fields.filter(([value]) => value.trim().length === 0).map(([, name]) => name);
+-    if (missing.length === 0) return null;
+-    return (t('imValidationIncompletePlatform') as string)
+-      .replace('{platform}', label)
+-      .replace('{fields}', missing.join(' / '));
+-  };
+-
+-  const saveIm = async () => {
+-    const selected = new Set(selectedPlatforms());
+-    const message =
+-      (selected.has('wechat')
+-        ? (() => {
+-            if (!isWechatConfiguredLikeIm(imForm)) {
+-              return t('setupWechatLoginRequired') as string;
+-            }
+-
+-            const token = imForm.wechat_token.trim();
+-            const baseUrl = imForm.wechat_base_url.trim();
+-            const cdnBaseUrl = imForm.wechat_cdn_base_url.trim();
+-            const accountId = imForm.wechat_account_id.trim();
+-            const normalizedAccountId = accountId.toLowerCase();
+-
+-            const onlyDefaultPrefill =
+-              !token &&
+-              !!baseUrl &&
+-              !!cdnBaseUrl &&
+-              (!accountId || normalizedAccountId === 'default');
+-
+-            if (onlyDefaultPrefill) return null;
+-
+-            const startedConfig = !!token || !!accountId;
+-            if (!startedConfig) return null;
+-
+-            const missing = [
+-              !token ? (t('wechatToken') as string) : null,
+-              !baseUrl ? (t('wechatBaseUrl') as string) : null,
+-              !cdnBaseUrl ? (t('wechatCdnBaseUrl') as string) : null,
+-              !accountId ? (t('wechatAccountId') as string) : null,
+-            ].filter((value): value is string => !!value);
+-
+-            if (missing.length > 0) {
+-              return (t('imValidationIncompletePlatform') as string)
+-                .replace('{platform}', t('imWechatTitle') as string)
+-                .replace('{fields}', missing.join(' / '));
+-            }
+-
+-            if (!isHttpUrl(baseUrl)) {
+-              return (t('imValidationInvalidField') as string)
+-                .replace('{platform}', t('imWechatTitle') as string)
+-                .replace('{field}', t('wechatBaseUrl') as string);
+-            }
+-
+-            if (!isHttpUrl(cdnBaseUrl)) {
+-              return (t('imValidationInvalidField') as string)
+-                .replace('{platform}', t('imWechatTitle') as string)
+-                .replace('{field}', t('wechatCdnBaseUrl') as string);
+-            }
+-
+-            return null;
+-          })()
+-        : null) ??
+-      (selected.has('qq')
+-        ? validatePlatform(t('imQqTitle') as string, [
+-            [imForm.qq_app_id, t('qqAppId') as string],
+-            [imForm.qq_app_secret, t('qqAppSecret') as string],
+-          ])
+-        : null) ??
+-      (selected.has('feishu')
+-        ? validatePlatform(t('imFeishuTitle') as string, [
+-            [imForm.feishu_app_id, t('feishuAppId') as string],
+-            [imForm.feishu_app_secret, t('feishuAppSecret') as string],
+-          ])
+-        : null) ??
+-      (selected.has('telegram')
+-        ? (validatePlatform(t('imTelegramTitle') as string, [
+-            [imForm.tg_bot_token, t('tgBotToken') as string],
+-          ]) ??
+-          (!isTelegramToken(imForm.tg_bot_token.trim())
+-            ? (t('imValidationInvalidField') as string)
+-                .replace('{platform}', t('imTelegramTitle') as string)
+-                .replace('{field}', t('tgBotToken') as string)
+-            : null))
+-        : null);
+-
+-    if (message) {
+-      setError(message);
+-      pushToast(message, 'error', 5000);
+-      return;
+-    }
+-
+-    await savePatch({
+-      wechat_token: imForm.wechat_token,
+-      wechat_base_url: imForm.wechat_base_url.trim(),
+-      wechat_cdn_base_url: imForm.wechat_cdn_base_url.trim(),
+-      wechat_account_id: imForm.wechat_account_id.trim(),
+-      qq_app_id: imForm.qq_app_id.trim(),
+-      qq_app_secret: imForm.qq_app_secret,
+-      feishu_app_id: imForm.feishu_app_id.trim(),
+-      feishu_app_secret: imForm.feishu_app_secret,
+-      tg_bot_token: imForm.tg_bot_token.trim(),
+-    });
+-  };
+-
+   const saveSearch = async () => {
+     await savePatch({
+       search_tavily_key: searchForm.search_tavily_key.trim(),
+       search_http_allowlist: searchForm.search_http_allowlist.trim(),
+     });
+   };
+-
+-  const addPlatform = (id: PlatformId) => {
+-    setSelectedPlatforms((prev) => [...prev, id]);
+-  };
+-
+-  const clearPlatform = (id: PlatformId) => {
+-    setSelectedPlatforms((prev) => prev.filter((item) => item !== id));
+-    if (id === 'wechat') {
+-      setImForm('wechat_token', '');
+-      setImForm('wechat_base_url', '');
+-      setImForm('wechat_cdn_base_url', '');
+-      setImForm('wechat_account_id', '');
+-    } else if (id === 'feishu') {
+-      setImForm('feishu_app_id', '');
+-      setImForm('feishu_app_secret', '');
+-    } else if (id === 'qq') {
+-      setImForm('qq_app_id', '');
+-      setImForm('qq_app_secret', '');
+-    } else {
+-      setImForm('tg_bot_token', '');
+-    }
+-  };
+-
+-  const onWechatLoginComplete = (data: WechatLoginStatus) => {
+-    batch(() => {
+-      if (data.token) setImForm('wechat_token', data.token);
+-      if (data.base_url) setImForm('wechat_base_url', data.base_url);
+-      if (data.account_id) setImForm('wechat_account_id', data.account_id);
+-      if (!imForm.wechat_cdn_base_url.trim()) {
+-        setImForm('wechat_cdn_base_url', WECHAT_DEFAULT_CDN_BASE_URL);
+-      }
+-    });
+-    setWechatAdvancedOpen(true);
+-    pushToast(t('imWechatCredsFilled') as string, 'info', 6000);
+-  };
+-
+-  const renderPlatformCard = (id: PlatformId) => (
+-    <div class="rounded-[var(--radius-md)] border border-[var(--color-border-subtle)] bg-white/[0.02] overflow-hidden">
+-      {/* Card header */}
+-      <div class="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-[var(--color-border-subtle)] bg-white/[0.015]">
+-        <h3 class="m-0 text-[0.9rem] font-semibold text-[var(--color-text-primary)]">
+-          {platformLabel(id)}
+-        </h3>
+-        <Button variant="danger-ghost" size="sm" onClick={() => clearPlatform(id)}>
+-          {t('setupImRemove')}
+-        </Button>
+-      </div>
+-
+-      {/* Card body */}
+-      <div class="p-5">
+-        <Show when={id === 'wechat'}>
+-          <Banner kind="info" message={t('wechatLoginNote') as string} />
+-          <WechatWizardPanel
+-            configured={isWechatConfigured()}
+-            accountId={imForm.wechat_account_id.trim()}
+-            onConfigured={onWechatLoginComplete}
+-          />
+-          {/* Collapsible advanced credentials */}
+-          <div class="mt-4 rounded-[var(--radius-sm)] border border-[var(--color-border-subtle)] overflow-hidden">
+-            <button
+-              type="button"
+-              class="w-full flex items-center justify-between px-4 py-2.5 text-[0.8rem] font-medium text-[var(--color-text-secondary)] hover:bg-white/[0.04] transition text-left"
+-              onClick={() => setWechatAdvancedOpen((v) => !v)}
+-            >
+-              <span>{t('imAdvancedSettings')}</span>
+-              <svg
+-                xmlns="http://www.w3.org/2000/svg"
+-                viewBox="0 0 24 24"
+-                fill="none"
+-                stroke="currentColor"
+-                stroke-width="2"
+-                stroke-linecap="round"
+-                stroke-linejoin="round"
+-                class={`h-3.5 w-3.5 text-[var(--color-text-muted)] transition-transform duration-150 ${wechatAdvancedOpen() ? 'rotate-180' : ''}`}
+-                aria-hidden="true"
+-              >
+-                <polyline points="6 9 12 15 18 9" />
+-              </svg>
+-            </button>
+-            <Show when={wechatAdvancedOpen()}>
+-              <div class="border-t border-[var(--color-border-subtle)] px-4 pt-4 pb-5 grid gap-4 sm:grid-cols-2">
+-                <TextInput
+-                  type="password"
+-                  label={t('wechatToken')}
+-                  value={imForm.wechat_token}
+-                  onInput={(e) => setImForm('wechat_token', e.currentTarget.value)}
+-                />
+-                <TextInput
+-                  label={t('wechatAccountId')}
+-                  placeholder={t('wechatAccountIdPlaceholder') as string}
+-                  value={imForm.wechat_account_id}
+-                  onInput={(e) => setImForm('wechat_account_id', e.currentTarget.value)}
+-                />
+-                <TextInput
+-                  type="url"
+-                  label={t('wechatBaseUrl')}
+-                  placeholder={t('wechatBaseUrlPlaceholder') as string}
+-                  value={imForm.wechat_base_url}
+-                  onInput={(e) => setImForm('wechat_base_url', e.currentTarget.value)}
+-                />
+-                <TextInput
+-                  type="url"
+-                  label={t('wechatCdnBaseUrl')}
+-                  placeholder={t('wechatCdnBaseUrlPlaceholder') as string}
+-                  value={imForm.wechat_cdn_base_url}
+-                  onInput={(e) => setImForm('wechat_cdn_base_url', e.currentTarget.value)}
+-                />
+-              </div>
+-            </Show>
+-          </div>
+-        </Show>
+-
+-        <Show when={id === 'feishu'}>
+-          <div class="grid gap-4 sm:grid-cols-2">
+-            <TextInput
+-              label={t('feishuAppId')}
+-              value={imForm.feishu_app_id}
+-              onInput={(event) => setImForm('feishu_app_id', event.currentTarget.value)}
+-            />
+-            <TextInput
+-              type="password"
+-              label={t('feishuAppSecret')}
+-              value={imForm.feishu_app_secret}
+-              onInput={(event) => setImForm('feishu_app_secret', event.currentTarget.value)}
+-            />
+-          </div>
+-        </Show>
+-
+-        <Show when={id === 'qq'}>
+-          <div class="grid gap-4 sm:grid-cols-2">
+-            <TextInput
+-              label={t('qqAppId')}
+-              value={imForm.qq_app_id}
+-              onInput={(event) => setImForm('qq_app_id', event.currentTarget.value)}
+-            />
+-            <TextInput
+-              type="password"
+-              label={t('qqAppSecret')}
+-              value={imForm.qq_app_secret}
+-              onInput={(event) => setImForm('qq_app_secret', event.currentTarget.value)}
+-            />
+-          </div>
+-        </Show>
+-
+-        <Show when={id === 'telegram'}>
+-          <div class="grid gap-4 sm:grid-cols-2">
+-            <TextInput
+-              type="password"
+-              label={t('tgBotToken')}
+-              value={imForm.tg_bot_token}
+-              onInput={(event) => setImForm('tg_bot_token', event.currentTarget.value)}
+-            />
+-          </div>
+-        </Show>
+-      </div>
+-    </div>
+-  );
+ 
+   return (
+     <div class="min-h-screen bg-[radial-gradient(circle_at_top,rgba(232,54,45,0.12),transparent_36%),linear-gradient(180deg,#16161b_0%,#0e1014_100%)]">
+@@ -1089,53 +574,7 @@
+                 </Match>
+ 
+                 <Match when={step() === 1}>
+-                  <div class="flex flex-col gap-5">
+-                    {/* Platform picker — always visible */}
+-                    <div class="rounded-[var(--radius-md)] border border-[var(--color-border-subtle)] bg-white/[0.02] px-4 py-3">
+-                      <div class="flex flex-wrap items-center gap-3 min-h-[2rem]">
+-                        <p class="m-0 text-[0.82rem] text-[var(--color-text-muted)] flex-1 min-w-[12rem]">
+-                          {t('setupImPickerHint')}
+-                        </p>
+-                        <Show
+-                          when={remainingPlatforms().length > 0}
+-                          fallback={
+-                            <span class="text-[0.8rem] text-[var(--color-text-muted)] italic">
+-                              {t('setupImAdded')}
+-                            </span>
+-                          }
+-                        >
+-                          <div class="flex flex-wrap gap-2">
+-                            <For each={remainingPlatforms()}>
+-                              {(id) => (
+-                                <Button
+-                                  size="sm"
+-                                  variant="secondary"
+-                                  onClick={() => addPlatform(id)}
+-                                >
+-                                  + {platformLabel(id)}
+-                                </Button>
+-                              )}
+-                            </For>
+-                          </div>
+-                        </Show>
+-                      </div>
+-                    </div>
+-
+-                    {/* Empty state */}
+-                    <Show when={selectedPlatforms().length === 0}>
+-                      <div class="rounded-[var(--radius-lg)] border border-dashed border-[var(--color-border-subtle)] bg-white/[0.02] px-6 py-10 flex flex-col items-center justify-center text-center">
+-                        <p class="m-0 text-[var(--color-text-primary)] font-medium">
+-                          {t('setupImEmpty')}
+-                        </p>
+-                        <p class="m-0 mt-2 text-[0.86rem] text-[var(--color-text-muted)]">
+-                          {t('setupImPickerHint')}
+-                        </p>
+-                      </div>
+-                    </Show>
+-
+-                    {/* Platform cards */}
+-                    <For each={selectedPlatforms()}>{(id) => renderPlatformCard(id)}</For>
+-                  </div>
++                  <ImPage />
+                 </Match>
+ 
+                 <Match when={step() === 2}>
+@@ -1200,8 +639,8 @@
+                 </Button>
+               </Show>
+               <Show when={step() === 1}>
+-                <Button variant="primary" onClick={() => void saveIm()} disabled={saving()}>
+-                  {t('setupSaveAndNext')}
++                <Button variant="primary" onClick={next}>
++                  {currentLocale() === 'zh-cn' ? '下一步' : 'Next'}
+                 </Button>
+               </Show>
+               <Show when={step() === 2}>
+--- a/application/edge_agent/components/http_server/http_server_capabilities_api.c
++++ b/application/edge_agent/components/http_server/http_server_capabilities_api.c
+@@ -9,6 +9,7 @@
+ 
+ static esp_err_t capabilities_get_handler(httpd_req_t *req)
+ {
++    if (!http_server_authorize(req)) return ESP_FAIL;
+     const app_capability_group_info_t *groups = NULL;
+     size_t group_count = 0;
+     cJSON *root = NULL;
+--- a/application/edge_agent/components/http_server/http_server_config_api.c
++++ b/application/edge_agent/components/http_server/http_server_config_api.c
+@@ -221,6 +221,7 @@
+ 
+ static esp_err_t config_get_handler(httpd_req_t *req)
+ {
++    if (!http_server_authorize(req)) return ESP_FAIL;
+     http_server_ctx_t *ctx = http_server_ctx();
+     app_config_t *config = NULL;
+     esp_err_t err;
+@@ -302,6 +303,7 @@
+ 
+ static esp_err_t config_post_handler(httpd_req_t *req)
+ {
++    if (!http_server_authorize(req)) return ESP_FAIL;
+     http_server_ctx_t *ctx = http_server_ctx();
+     app_config_t *config = NULL;
+     esp_err_t err;
+@@ -334,6 +336,16 @@
+         cJSON *item = cJSON_GetObjectItemCaseSensitive(root, field->name);
+         if (!cJSON_IsString(item)) {
+             continue;
++        }
++        if (!strcmp(field->group, "im")) {
++            cJSON_Delete(root);
++            free(config);
++            return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Use /api/channels");
++        }
++        if (strlen(item->valuestring) >= field->size) {
++            cJSON_Delete(root);
++            free(config);
++            return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Configuration field too long");
+         }
+         if (strcmp(field->name, "llm_max_tokens") == 0 ||
+                 strcmp(field->name, "llm_default_image_max_bytes") == 0) {
+--- a/application/edge_agent/components/http_server/http_server_core.c
++++ b/application/edge_agent/components/http_server/http_server_core.c
+@@ -69,11 +69,11 @@
+     }
+ 
+     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
+-    config.server_port = 80;
++    config.server_port = 8080;
+     config.ctrl_port = HTTP_SERVER_CTRL_PORT;
+-    config.max_uri_handlers = 32;
++    config.max_uri_handlers = 36;
+     config.stack_size = 8192;
+-    config.max_open_sockets = 12;
++    config.max_open_sockets = 5;
+     config.lru_purge_enable = true;
+ 
+     uint32_t task_caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+@@ -102,6 +102,13 @@
+     ESP_RETURN_ON_ERROR(httpd_register_err_handler(s_ctx.server, HTTPD_404_NOT_FOUND, http_server_captive_404_handler),
+                         TAG, "Failed to register captive 404 handler");
+ 
++    if (s_ctx.services.register_extension_routes) {
++        esp_err_t err = s_ctx.services.register_extension_routes(s_ctx.server);
++        if (err != ESP_OK) {
++            http_server_stop();
++            return err;
++        }
++    }
+     return ESP_OK;
+ }
+ 
+@@ -117,3 +124,8 @@
+     }
+     return err;
+ }
++
++bool http_server_authorize(httpd_req_t *req)
++{
++    return s_ctx.services.authorize_request && s_ctx.services.authorize_request(req);
++}
+--- a/application/edge_agent/components/http_server/http_server_files_api.c
++++ b/application/edge_agent/components/http_server/http_server_files_api.c
+@@ -37,6 +37,7 @@
+ 
+ static esp_err_t files_list_handler(httpd_req_t *req)
+ {
++    if (!http_server_authorize(req)) return ESP_FAIL;
+     char relative_path[HTTP_SERVER_PATH_MAX] = "/";
+     if (http_server_query_get(req, "path", relative_path, sizeof(relative_path)) != ESP_OK) {
+         strlcpy(relative_path, "/", sizeof(relative_path));
+@@ -101,6 +102,7 @@
+ 
+ static esp_err_t file_download_handler(httpd_req_t *req)
+ {
++    if (!http_server_authorize(req)) return ESP_FAIL;
+     const char *relative_path = req->uri + strlen("/files");
+     if (!http_server_path_is_safe(relative_path)) {
+         return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid path");
+@@ -162,6 +164,7 @@
+ 
+ static esp_err_t files_upload_handler(httpd_req_t *req)
+ {
++    if (!http_server_authorize(req)) return ESP_FAIL;
+     char relative_path[HTTP_SERVER_PATH_MAX] = {0};
+     if (http_server_query_get(req, "path", relative_path, sizeof(relative_path)) != ESP_OK) {
+         return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Missing path");
+@@ -248,6 +251,7 @@
+ 
+ static esp_err_t files_delete_handler(httpd_req_t *req)
+ {
++    if (!http_server_authorize(req)) return ESP_FAIL;
+     char relative_path[HTTP_SERVER_PATH_MAX] = {0};
+     if (http_server_query_get(req, "path", relative_path, sizeof(relative_path)) != ESP_OK) {
+         return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Missing path");
+@@ -308,6 +312,7 @@
+ 
+ static esp_err_t files_mkdir_handler(httpd_req_t *req)
+ {
++    if (!http_server_authorize(req)) return ESP_FAIL;
+     cJSON *root = NULL;
+     if (http_server_parse_json_body(req, &root) != ESP_OK) {
+         return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid JSON body");
+--- a/application/edge_agent/components/http_server/http_server_lua_app_api.c
++++ b/application/edge_agent/components/http_server/http_server_lua_app_api.c
+@@ -9,11 +9,13 @@
+ 
+ static esp_err_t lua_static_handler(httpd_req_t *req)
+ {
++    if (!http_server_authorize(req)) return ESP_FAIL;
+     return lua_module_http_server_handle_static(req);
+ }
+ 
+ static esp_err_t lua_api_handler(httpd_req_t *req)
+ {
++    if (!http_server_authorize(req)) return ESP_FAIL;
+     return lua_module_http_server_handle_api(req);
+ }
+ 
+--- a/application/edge_agent/components/http_server/http_server_lua_modules_api.c
++++ b/application/edge_agent/components/http_server/http_server_lua_modules_api.c
+@@ -9,6 +9,7 @@
+ 
+ static esp_err_t lua_modules_get_handler(httpd_req_t *req)
+ {
++    if (!http_server_authorize(req)) return ESP_FAIL;
+     const app_lua_module_info_t *modules = NULL;
+     size_t module_count = 0;
+     cJSON *root = NULL;
+--- a/application/edge_agent/components/http_server/http_server_priv.h
++++ b/application/edge_agent/components/http_server/http_server_priv.h
+@@ -13,7 +13,7 @@
+ #include "esp_http_server.h"
+ #include "http_server.h"
+ 
+-#define HTTP_SERVER_CTRL_PORT         32769
++#define HTTP_SERVER_CTRL_PORT         32770
+ #define HTTP_SERVER_SCRATCH_SIZE      4096
+ #define HTTP_SERVER_PATH_MAX          256
+ #define HTTP_SERVER_UPLOAD_MAX_SIZE   (512 * 1024)
+@@ -57,3 +57,5 @@
+ esp_err_t http_server_register_webim_routes(httpd_handle_t server);
+ void http_server_webim_ws_fd_remove(int fd);
+ esp_err_t http_server_captive_404_handler(httpd_req_t *req, httpd_err_code_t error);
++
++bool http_server_authorize(httpd_req_t *req);
+--- a/application/edge_agent/components/http_server/http_server_status_api.c
++++ b/application/edge_agent/components/http_server/http_server_status_api.c
+@@ -7,6 +7,7 @@
+ 
+ static esp_err_t status_handler(httpd_req_t *req)
+ {
++    if (!http_server_authorize(req)) return ESP_FAIL;
+     http_server_ctx_t *ctx = http_server_ctx();
+     http_server_wifi_status_t status = {0};
+     esp_err_t err = ctx->services.get_wifi_status(&status);
+@@ -32,6 +33,7 @@
+ 
+ static esp_err_t restart_handler(httpd_req_t *req)
+ {
++    if (!http_server_authorize(req)) return ESP_FAIL;
+     http_server_ctx_t *ctx = http_server_ctx();
+     esp_err_t err = ctx->services.restart_device ? ctx->services.restart_device() : ESP_ERR_NOT_SUPPORTED;
+     if (err != ESP_OK) {
+--- a/application/edge_agent/components/http_server/http_server_webim_api.c
++++ b/application/edge_agent/components/http_server/http_server_webim_api.c
+@@ -298,6 +298,7 @@
+ 
+ static esp_err_t webim_status_handler(httpd_req_t *req)
+ {
++    if (!http_server_authorize(req)) return ESP_FAIL;
+     cJSON *root = cJSON_CreateObject();
+ 
+     if (!root) {
+@@ -311,6 +312,7 @@
+ 
+ static esp_err_t webim_send_handler(httpd_req_t *req)
+ {
++    if (!http_server_authorize(req)) return ESP_FAIL;
+     cJSON *root = NULL;
+     const char *chat_id = NULL;
+     const char *text = NULL;
+@@ -390,6 +392,7 @@
+ 
+ static esp_err_t webim_ws_handler(httpd_req_t *req)
+ {
++    /* Authorization is checked before the HTTP upgrade, never against a WS frame. */
+     httpd_ws_frame_t ws_pkt;
+     httpd_ws_frame_t pong_pkt;
+     uint8_t *buf = NULL;
+@@ -426,6 +429,7 @@
+         return httpd_ws_send_frame(req, &pong_pkt);
+     }
+ 
++    if (ws_pkt.len > 4096) return ESP_ERR_INVALID_SIZE;
+     if (ws_pkt.len > 0) {
+         buf = calloc(1, ws_pkt.len + 1);
+         if (!buf) {
+@@ -440,6 +444,11 @@
+     }
+ 
+     return ESP_OK;
++}
++
++static esp_err_t webim_pre_handshake(httpd_req_t *req)
++{
++    return http_server_authorize(req) ? ESP_OK : ESP_FAIL;
+ }
+ 
+ esp_err_t http_server_register_webim_routes(httpd_handle_t server)
+@@ -453,6 +462,7 @@
+             .handler = webim_ws_handler,
+             .user_ctx = NULL,
+             .is_websocket = true,
++            .ws_pre_handshake_cb = webim_pre_handshake,
+         },
+     };
+ 
+--- a/application/edge_agent/components/http_server/http_server_wechat_api.c
++++ b/application/edge_agent/components/http_server/http_server_wechat_api.c
+@@ -10,6 +10,7 @@
+ 
+ static esp_err_t wechat_login_start_handler(httpd_req_t *req)
+ {
++    if (!http_server_authorize(req)) return ESP_FAIL;
+     http_server_ctx_t *ctx = http_server_ctx();
+     cJSON *root = NULL;
+     http_server_wechat_login_status_t *status = NULL;
+@@ -64,6 +65,7 @@
+ 
+ static esp_err_t wechat_login_status_handler(httpd_req_t *req)
+ {
++    if (!http_server_authorize(req)) return ESP_FAIL;
+     http_server_ctx_t *ctx = http_server_ctx();
+     http_server_wechat_login_status_t *status = NULL;
+     esp_err_t err;
+@@ -79,10 +81,6 @@
+         free(status);
+         return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Failed to read WeChat login status");
+     }
+-
+-    /* Credentials are NOT auto-saved here. The web frontend receives the
+-     * token and related fields, populates its form, and the user must
+-     * explicitly click Save to persist them via the /api/config endpoint. */
+ 
+     cJSON *resp = cJSON_CreateObject();
+     if (!resp) {
+@@ -102,12 +100,6 @@
+     http_server_json_add_string(resp, "account_id", status->account_id);
+     http_server_json_add_string(resp, "user_id", status->user_id);
+     http_server_json_add_string(resp, "base_url", status->base_url);
+-    /* Return token to frontend only when login has completed so the user
+-     * can review it and save it manually.  Never include the token while
+-     * the session is still active (QR not yet scanned). */
+-    if (status->completed && status->token[0]) {
+-        http_server_json_add_string(resp, "token", status->token);
+-    }
+     err = http_server_send_json_response(req, resp);
+     free(status);
+     return err;
+@@ -115,10 +107,17 @@
+ 
+ static esp_err_t wechat_login_cancel_handler(httpd_req_t *req)
+ {
++    if (!http_server_authorize(req)) return ESP_FAIL;
+     http_server_ctx_t *ctx = http_server_ctx();
+-    esp_err_t err = ctx->services.wechat_login_cancel ? ctx->services.wechat_login_cancel() : ESP_ERR_INVALID_STATE;
++    cJSON *root = NULL;
++    if (http_server_parse_json_body(req, &root) != ESP_OK)
++        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid cancellation");
++    const char *session = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root, "session_key"));
++    esp_err_t err = session && ctx->services.wechat_login_cancel ?
++        ctx->services.wechat_login_cancel(session) : ESP_ERR_INVALID_STATE;
++    cJSON_Delete(root);
+     if (err != ESP_OK) {
+-        return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Failed to cancel WeChat login");
++        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "No matching WeChat login");
+     }
+ 
+     cJSON *resp = cJSON_CreateObject();
+--- a/application/edge_agent/components/http_server/include/http_server.h
++++ b/application/edge_agent/components/http_server/include/http_server.h
+@@ -9,6 +9,7 @@
+ 
+ #include "app_config.h"
+ #include "esp_err.h"
++#include "esp_http_server.h"
+ 
+ #ifdef __cplusplus
+ extern "C" {
+@@ -34,19 +35,19 @@
+     char qr_data_url[256];
+     char account_id[64];
+     char user_id[96];
+-    char token[256];
+     char base_url[160];
+ } http_server_wechat_login_status_t;
+ 
+ typedef struct {
++    bool (*authorize_request)(httpd_req_t *request);
++    esp_err_t (*register_extension_routes)(httpd_handle_t server);
+     esp_err_t (*load_config)(app_config_t *config);
+     esp_err_t (*save_config)(const app_config_t *config);
+     esp_err_t (*get_wifi_status)(http_server_wifi_status_t *status);
+     esp_err_t (*restart_device)(void);
+     esp_err_t (*wechat_login_start)(const char *account_id, bool force);
+     esp_err_t (*wechat_login_get_status)(http_server_wechat_login_status_t *status);
+-    esp_err_t (*wechat_login_cancel)(void);
+-    esp_err_t (*wechat_login_mark_persisted)(void);
++    esp_err_t (*wechat_login_cancel)(const char *session);
+ } http_server_services_t;
+ 
+ typedef struct {
+--- /dev/null
++++ b/components/claw_capabilities/cap_im_platform/include/cap_im_health.h
+@@ -0,0 +1,10 @@
++/* SPDX-License-Identifier: Apache-2.0 */
++#pragma once
++
++typedef enum { IM_WECHAT, IM_FEISHU, IM_QQ, IM_TELEGRAM, IM_COUNT } im_channel_t;
++typedef enum {
++    IM_STARTING, IM_CONNECTED, IM_AUTH_ERROR, IM_NETWORK_ERROR, IM_SERVICE_ERROR,
++} im_health_t;
++
++void cap_im_health_set(im_channel_t channel, im_health_t health);
++im_health_t cap_im_health_get(im_channel_t channel);
+--- a/components/claw_capabilities/cap_im_platform/include/cap_im_wechat.h
++++ b/components/claw_capabilities/cap_im_platform/include/cap_im_wechat.h
+@@ -57,7 +57,7 @@
+ esp_err_t cap_im_wechat_qr_login_start(const char *account_id, bool force);
+ esp_err_t cap_im_wechat_qr_login_get_status(cap_im_wechat_qr_login_status_t *out_status);
+ esp_err_t cap_im_wechat_qr_login_cancel(void);
+-esp_err_t cap_im_wechat_qr_login_mark_persisted(void);
++esp_err_t cap_im_wechat_qr_login_finish(const char *session, bool saved);
+ 
+ #ifdef __cplusplus
+ }
+--- a/components/claw_capabilities/cap_im_platform/src/cap_im_feishu.c
++++ b/components/claw_capabilities/cap_im_platform/src/cap_im_feishu.c
+@@ -3,6 +3,7 @@
+  *
+  * SPDX-License-Identifier: Apache-2.0
+  */
++#include "cap_im_health.h"
+ #include "cap_im_feishu.h"
+ #include "claw_utils_string.h"
+ 
+@@ -623,10 +624,12 @@
+     err = cap_im_feishu_http_json(CAP_IM_FEISHU_WS_CONFIG_URL, "POST", NULL, json_str, &response, &status);
+     free(json_str);
+     if (err != ESP_OK) {
++        cap_im_health_set(IM_FEISHU, IM_NETWORK_ERROR);
+         ESP_LOGE(TAG, "Feishu WS config request failed: %s", esp_err_to_name(err));
+         return err;
+     }
+     if (status != 200) {
++        cap_im_health_set(IM_FEISHU, (status == 401 || status == 403) ? IM_AUTH_ERROR : IM_NETWORK_ERROR);
+         ESP_LOGE(TAG, "Feishu WS config HTTP %d", status);
+         free(response);
+         return ESP_FAIL;
+@@ -635,6 +638,7 @@
+     root = cJSON_Parse(response);
+     free(response);
+     if (!root) {
++        cap_im_health_set(IM_FEISHU, IM_SERVICE_ERROR);
+         ESP_LOGE(TAG, "Feishu WS config parse failed");
+         return ESP_FAIL;
+     }
+@@ -645,6 +649,8 @@
+     config_json = cJSON_IsObject(data_json) ? cJSON_GetObjectItem(data_json, "ClientConfig") : NULL;
+     if (!cJSON_IsNumber(code_json) || code_json->valueint != 0 ||
+             !cJSON_IsString(url_json) || !url_json->valuestring) {
++        cap_im_health_set(IM_FEISHU, cJSON_IsNumber(code_json) && code_json->valueint ?
++                          IM_AUTH_ERROR : IM_SERVICE_ERROR);
+         cJSON_Delete(root);
+         ESP_LOGE(TAG, "Feishu WS config response invalid");
+         return ESP_FAIL;
+@@ -2384,6 +2390,7 @@
+ 
+     if (event_id == WEBSOCKET_EVENT_CONNECTED) {
+         s_feishu.ws_connected = true;
++        cap_im_health_set(IM_FEISHU, IM_CONNECTED);
+         s_feishu.ws_ever_connected = true;
+         s_feishu.ws_disconnect_since_ms = 0;
+         ESP_LOGI(TAG, "Feishu WS connected");
+@@ -2392,6 +2399,7 @@
+ 
+     if (event_id == WEBSOCKET_EVENT_DISCONNECTED) {
+         s_feishu.ws_connected = false;
++        cap_im_health_set(IM_FEISHU, IM_NETWORK_ERROR);
+         if (s_feishu.ws_ever_connected && s_feishu.ws_disconnect_since_ms == 0) {
+             s_feishu.ws_disconnect_since_ms = cap_im_feishu_now_ms();
+         }
+--- a/components/claw_capabilities/cap_im_platform/src/cap_im_platform.c
++++ b/components/claw_capabilities/cap_im_platform/src/cap_im_platform.c
+@@ -3,6 +3,22 @@
+  *
+  * SPDX-License-Identifier: Apache-2.0
+  */
++#include "cap_im_health.h"
++#include <stdatomic.h>
++
++/* Network callbacks and the management HTTP task run independently. */
++static atomic_int s_health[IM_COUNT];
++
++void cap_im_health_set(im_channel_t channel, im_health_t health)
++{
++    if ((unsigned)channel < IM_COUNT) atomic_store(&s_health[channel], health);
++}
++
++im_health_t cap_im_health_get(im_channel_t channel)
++{
++    return (unsigned)channel < IM_COUNT ? atomic_load(&s_health[channel]) : IM_SERVICE_ERROR;
++}
++
+ #include "cap_im_platform.h"
+ 
+ #if CONFIG_APP_CLAW_CAP_IM_FEISHU
+--- a/components/claw_capabilities/cap_im_platform/src/cap_im_qq.c
++++ b/components/claw_capabilities/cap_im_platform/src/cap_im_qq.c
+@@ -3,6 +3,7 @@
+  *
+  * SPDX-License-Identifier: Apache-2.0
+  */
++#include "cap_im_health.h"
+ #include "cap_im_qq.h"
+ #include "cap_im_attachment.h"
+ #include "claw_utils_string.h"
+@@ -1036,6 +1037,7 @@
+         }
+         s_qq.ws_identify_pending = true;
+         s_qq.ws_connected = true;
++        cap_im_health_set(IM_QQ, IM_CONNECTED);
+         break;
+     case CAP_IM_QQ_WS_OP_DISPATCH:
+         if (strcmp(dispatch_type, "READY") == 0) {
+@@ -1092,11 +1094,13 @@
+ 
+     if (event_id == WEBSOCKET_EVENT_CONNECTED) {
+         s_qq.ws_connected = true;
++        cap_im_health_set(IM_QQ, IM_CONNECTED);
+         s_qq.ws_should_reconnect = false;
+         return;
+     }
+     if (event_id == WEBSOCKET_EVENT_DISCONNECTED) {
+         s_qq.ws_connected = false;
++        cap_im_health_set(IM_QQ, IM_NETWORK_ERROR);
+         s_qq.ws_identify_pending = false;
+         s_qq.ws_should_reconnect = true;
+         return;
+--- a/components/claw_capabilities/cap_im_platform/src/cap_im_tg.c
++++ b/components/claw_capabilities/cap_im_platform/src/cap_im_tg.c
+@@ -3,6 +3,7 @@
+  *
+  * SPDX-License-Identifier: Apache-2.0
+  */
++#include "cap_im_health.h"
+ #include "cap_im_tg.h"
+ #include "cap_im_attachment.h"
+ #include "claw_utils_string.h"
+@@ -747,6 +748,7 @@
+     err = cap_im_tg_api_call("getUpdates", body_json, &resp);
+     free(body_json);
+     if (err != ESP_OK) {
++        cap_im_health_set(IM_TELEGRAM, IM_NETWORK_ERROR);
+         return err;
+     }
+ 
+@@ -759,10 +761,12 @@
+     ok_json = cJSON_GetObjectItem(root, "ok");
+     result_json = cJSON_GetObjectItem(root, "result");
+     if (!cJSON_IsTrue(ok_json) || !cJSON_IsArray(result_json)) {
++        cap_im_health_set(IM_TELEGRAM, IM_SERVICE_ERROR);
+         cJSON_Delete(root);
+         return ESP_FAIL;
+     }
+ 
++    cap_im_health_set(IM_TELEGRAM, IM_CONNECTED);
+     for (i = 0; i < cJSON_GetArraySize(result_json); i++) {
+         cap_im_tg_handle_update(cJSON_GetArrayItem(result_json, i));
+     }
+--- a/components/claw_capabilities/cap_im_platform/src/cap_im_wechat.c
++++ b/components/claw_capabilities/cap_im_platform/src/cap_im_wechat.c
+@@ -3,6 +3,7 @@
+  *
+  * SPDX-License-Identifier: Apache-2.0
+  */
++#include "cap_im_health.h"
+ #include "cap_im_wechat.h"
+ #include "claw_utils_string.h"
+ 
+@@ -63,7 +64,6 @@
+ #define CAP_IM_WECHAT_QR_POLL_TIMEOUT_MS 35000
+ #define CAP_IM_WECHAT_QR_START_TIMEOUT_MS 5000
+ #define CAP_IM_WECHAT_QR_TTL_MS (5 * 60 * 1000)
+-#define CAP_IM_WECHAT_QR_MAX_REFRESH 3
+ 
+ typedef struct {
+     char *buf;
+@@ -105,7 +105,6 @@
+     char base_url[CAP_IM_WECHAT_BASE_URL_SIZE];
+     char current_api_base_url[CAP_IM_WECHAT_BASE_URL_SIZE];
+     int64_t started_at_ms;
+-    uint8_t refresh_count;
+ } cap_im_wechat_qr_state_t;
+ 
+ typedef struct {
+@@ -136,8 +135,8 @@
+ } cap_im_wechat_state_t;
+ 
+ static void cap_im_wechat_qr_reset_locked(void);
+-static esp_err_t cap_im_wechat_qr_fetch_code_locked(void);
+-static esp_err_t cap_im_wechat_qr_poll_once_locked(void);
++static esp_err_t cap_im_wechat_qr_fetch_code(cap_im_wechat_qr_state_t *qr);
++static esp_err_t cap_im_wechat_qr_poll_once(cap_im_wechat_qr_state_t *qr);
+ static void cap_im_wechat_qr_task(void *arg);
+ 
+ static cap_im_wechat_state_t *s_wechat_state = NULL;
+@@ -1554,6 +1553,7 @@
+                                  &response);
+     cJSON_Delete(root);
+     if (err != ESP_OK) {
++        cap_im_health_set(IM_WECHAT, IM_NETWORK_ERROR);
+         cap_im_wechat_resp_cleanup(&response);
+         return err;
+     }
+@@ -1566,15 +1566,13 @@
+ 
+     if (cap_im_wechat_int_value(cJSON_GetObjectItemCaseSensitive(root, "ret"), 0) != 0 ||
+             cap_im_wechat_int_value(cJSON_GetObjectItemCaseSensitive(root, "errcode"), 0) != 0) {
+-        /* cJSON_PrintUnformatted returns a heap string; free it after logging
+-         * (it was previously leaked on every error poll cycle). */
+-        char *err_body = cJSON_PrintUnformatted(root);
+-        ESP_LOGW(TAG, "wechat getupdates error: %s", err_body ? err_body : "(null)");
+-        cJSON_free(err_body);
++        cap_im_health_set(IM_WECHAT, IM_SERVICE_ERROR);
++        ESP_LOGW(TAG, "WeChat getUpdates rejected");
+         cJSON_Delete(root);
+         return ESP_FAIL;
+     }
+ 
++    cap_im_health_set(IM_WECHAT, IM_CONNECTED);
+     s_wechat.poll_timeout_ms =
+         cap_im_wechat_int_value(cJSON_GetObjectItemCaseSensitive(root,
+                                                                  "longpolling_timeout_ms"),
+@@ -2364,6 +2362,10 @@
+         return err;
+     }
+ 
++    if (account_id && strlen(account_id) >= sizeof(s_wechat.qr.account_id)) {
++        cap_im_wechat_unlock();
++        return ESP_ERR_INVALID_SIZE;
++    }
+     if (s_wechat.qr.active && !force) {
+         cap_im_wechat_unlock();
+         return ESP_OK;
+@@ -2376,22 +2378,12 @@
+         strlcpy(s_wechat.qr.account_id, account_id, sizeof(s_wechat.qr.account_id));
+     }
+     cap_im_wechat_random_session_key(s_wechat.qr.session_key, sizeof(s_wechat.qr.session_key));
+-    err = cap_im_wechat_qr_fetch_code_locked();
+-    if (err != ESP_OK) {
+-        s_wechat.qr.active = false;
+-        strlcpy(s_wechat.qr.status, "error", sizeof(s_wechat.qr.status));
+-        snprintf(s_wechat.qr.message,
+-                 sizeof(s_wechat.qr.message),
+-                 "拉取二维码失败: %s",
+-                 esp_err_to_name(err));
+-        cap_im_wechat_unlock();
+-        return err;
+-    }
+-
++    s_wechat.qr.started_at_ms = cap_im_wechat_now_ms();
++    strlcpy(s_wechat.qr.status, "starting", sizeof(s_wechat.qr.status));
+     if (!s_wechat.qr_task) {
+         ok = claw_task_create(&(claw_task_config_t){
+                                   .name = "wechat_qr",
+-                                  .stack_size = 6144,
++                                  .stack_size = 10240,
+                                   .priority = 5,
+                                   .core_id = tskNO_AFFINITY,
+                                   .stack_policy = CLAW_TASK_STACK_PREFER_PSRAM,
+@@ -2426,6 +2418,11 @@
+         return err;
+     }
+ 
++    if ((s_wechat.qr.active || s_wechat.qr.completed) &&
++        cap_im_wechat_now_ms() - s_wechat.qr.started_at_ms >= CAP_IM_WECHAT_QR_TTL_MS) {
++        cap_im_wechat_qr_reset_locked();
++        strlcpy(s_wechat.qr.status, "expired", sizeof(s_wechat.qr.status));
++    }
+     memset(out_status, 0, sizeof(*out_status));
+     out_status->active = s_wechat.qr.active;
+     out_status->configured = s_wechat.configured;
+@@ -2449,33 +2446,24 @@
+     return ESP_OK;
+ }
+ 
++esp_err_t cap_im_wechat_qr_login_finish(const char *session, bool saved)
++{
++    esp_err_t err = cap_im_wechat_lock();
++    if (err != ESP_OK) return err;
++    if (session && (!session[0] || strcmp(session, s_wechat.qr.session_key))) {
++        cap_im_wechat_unlock();
++        return ESP_ERR_INVALID_STATE;
++    }
++    cap_im_wechat_qr_reset_locked();
++    s_wechat.qr.persisted = saved;
++    strlcpy(s_wechat.qr.status, saved ? "saved" : "cancelled", sizeof(s_wechat.qr.status));
++    cap_im_wechat_unlock();
++    return ESP_OK;
++}
++
+ esp_err_t cap_im_wechat_qr_login_cancel(void)
+ {
+-    esp_err_t err = cap_im_wechat_lock();
+-
+-    if (err != ESP_OK) {
+-        return err;
+-    }
+-
+-    s_wechat.qr.stop_requested = true;
+-    s_wechat.qr.active = false;
+-    strlcpy(s_wechat.qr.status, "cancelled", sizeof(s_wechat.qr.status));
+-    strlcpy(s_wechat.qr.message, "已取消微信登录。", sizeof(s_wechat.qr.message));
+-    cap_im_wechat_unlock();
+-    return ESP_OK;
+-}
+-
+-esp_err_t cap_im_wechat_qr_login_mark_persisted(void)
+-{
+-    esp_err_t err = cap_im_wechat_lock();
+-
+-    if (err != ESP_OK) {
+-        return err;
+-    }
+-
+-    s_wechat.qr.persisted = true;
+-    cap_im_wechat_unlock();
+-    return ESP_OK;
++    return cap_im_wechat_qr_login_finish(NULL, false);
+ }
+ 
+ esp_err_t cap_im_wechat_send_text(const char *chat_id, const char *text)
+@@ -2565,7 +2553,7 @@
+     strlcpy(s_wechat.qr.status, "idle", sizeof(s_wechat.qr.status));
+ }
+ 
+-static esp_err_t cap_im_wechat_qr_fetch_code_locked(void)
++static esp_err_t cap_im_wechat_qr_fetch_code(cap_im_wechat_qr_state_t *qr)
+ {
+     cap_im_wechat_http_resp_t response = {0};
+     cJSON *root = NULL;
+@@ -2593,24 +2581,25 @@
+     qrcode = cap_im_wechat_string_value(cJSON_GetObjectItemCaseSensitive(root, "qrcode"));
+     qrcode_img_content = cap_im_wechat_string_value(
+                              cJSON_GetObjectItemCaseSensitive(root, "qrcode_img_content"));
+-    if (!qrcode || !qrcode_img_content) {
++    if (!qrcode || !*qrcode || strlen(qrcode) >= sizeof(qr->qrcode) ||
++        !qrcode_img_content || !*qrcode_img_content || strlen(qrcode_img_content) >= sizeof(qr->qr_data_url)) {
+         cJSON_Delete(root);
+         return ESP_ERR_INVALID_RESPONSE;
+     }
+ 
+-    strlcpy(s_wechat.qr.qrcode, qrcode, sizeof(s_wechat.qr.qrcode));
+-    strlcpy(s_wechat.qr.qr_data_url, qrcode_img_content, sizeof(s_wechat.qr.qr_data_url));
+-    strlcpy(s_wechat.qr.status, "waiting_scan", sizeof(s_wechat.qr.status));
+-    strlcpy(s_wechat.qr.message, "使用微信扫描二维码完成登录。", sizeof(s_wechat.qr.message));
+-    s_wechat.qr.started_at_ms = cap_im_wechat_now_ms();
+-    strlcpy(s_wechat.qr.current_api_base_url,
++    strlcpy(qr->qrcode, qrcode, sizeof(qr->qrcode));
++    strlcpy(qr->qr_data_url, qrcode_img_content, sizeof(qr->qr_data_url));
++    strlcpy(qr->status, "waiting_scan", sizeof(qr->status));
++    strlcpy(qr->message, "使用微信扫描二维码完成登录。", sizeof(qr->message));
++    qr->started_at_ms = cap_im_wechat_now_ms();
++    strlcpy(qr->current_api_base_url,
+             CAP_IM_WECHAT_DEFAULT_BASE_URL,
+-            sizeof(s_wechat.qr.current_api_base_url));
++            sizeof(qr->current_api_base_url));
+     cJSON_Delete(root);
+     return ESP_OK;
+ }
+ 
+-static esp_err_t cap_im_wechat_qr_poll_once_locked(void)
++static esp_err_t cap_im_wechat_qr_poll_once(cap_im_wechat_qr_state_t *qr)
+ {
+     cap_im_wechat_http_resp_t response = {0};
+     cJSON *root = NULL;
+@@ -2623,16 +2612,16 @@
+     const char *baseurl = NULL;
+     esp_err_t err;
+ 
+-    if (!s_wechat.qr.active || !s_wechat.qr.qrcode[0]) {
++    if (!qr->active || !qr->qrcode[0]) {
+         return ESP_ERR_INVALID_STATE;
+     }
+ 
+     snprintf(endpoint,
+              sizeof(endpoint),
+              "ilink/bot/get_qrcode_status?qrcode=%s",
+-             s_wechat.qr.qrcode);
+-    err = cap_im_wechat_http_get_json(s_wechat.qr.current_api_base_url[0] ?
+-                                      s_wechat.qr.current_api_base_url :
++             qr->qrcode);
++    err = cap_im_wechat_http_get_json(qr->current_api_base_url[0] ?
++                                      qr->current_api_base_url :
+                                       CAP_IM_WECHAT_DEFAULT_BASE_URL,
+                                       endpoint,
+                                       CAP_IM_WECHAT_QR_POLL_TIMEOUT_MS,
+@@ -2664,162 +2653,96 @@
+     }
+ 
+     if (strcmp(status, "wait") == 0) {
+-        strlcpy(s_wechat.qr.status, "waiting_scan", sizeof(s_wechat.qr.status));
+-        strlcpy(s_wechat.qr.message, "等待扫码。", sizeof(s_wechat.qr.message));
++        strlcpy(qr->status, "waiting_scan", sizeof(qr->status));
++        strlcpy(qr->message, "等待扫码。", sizeof(qr->message));
+     } else if (strcmp(status, "scanned") == 0) {
+-        strlcpy(s_wechat.qr.status, "scanned", sizeof(s_wechat.qr.status));
+-        strlcpy(s_wechat.qr.message, "已扫码，请在微信中确认。", sizeof(s_wechat.qr.message));
++        strlcpy(qr->status, "scanned", sizeof(qr->status));
++        strlcpy(qr->message, "已扫码，请在微信中确认。", sizeof(qr->message));
+     } else if (strcmp(status, "scaned_but_redirect") == 0) {
+         if (redirect_host && redirect_host[0]) {
+-            snprintf(s_wechat.qr.current_api_base_url,
+-                     sizeof(s_wechat.qr.current_api_base_url),
++            snprintf(qr->current_api_base_url,
++                     sizeof(qr->current_api_base_url),
+                      "https://%s",
+                      redirect_host);
+         }
+-        strlcpy(s_wechat.qr.status, "redirected", sizeof(s_wechat.qr.status));
+-        strlcpy(s_wechat.qr.message, "登录节点已切换，继续等待确认。", sizeof(s_wechat.qr.message));
++        strlcpy(qr->status, "redirected", sizeof(qr->status));
++        strlcpy(qr->message, "登录节点已切换，继续等待确认。", sizeof(qr->message));
+     } else if (strcmp(status, "expired") == 0) {
+-        strlcpy(s_wechat.qr.status, "expired", sizeof(s_wechat.qr.status));
+-        strlcpy(s_wechat.qr.message, "二维码已过期。", sizeof(s_wechat.qr.message));
++        strlcpy(qr->status, "expired", sizeof(qr->status));
++        strlcpy(qr->message, "二维码已过期。", sizeof(qr->message));
+         cJSON_Delete(root);
+         return ESP_ERR_TIMEOUT;
+     } else if (strcmp(status, "confirmed") == 0) {
+-        strlcpy(s_wechat.qr.status, "confirmed", sizeof(s_wechat.qr.status));
+-        strlcpy(s_wechat.qr.message, "微信登录成功。", sizeof(s_wechat.qr.message));
++        if (!bot_token || !*bot_token || strlen(bot_token) >= sizeof(qr->bot_token) ||
++            !ilink_bot_id || !*ilink_bot_id || strlen(ilink_bot_id) >= sizeof(qr->ilink_bot_id) ||
++            (baseurl && strlen(baseurl) >= sizeof(qr->base_url))) {
++            cJSON_Delete(root);
++            return ESP_ERR_INVALID_RESPONSE;
++        }
++        strlcpy(qr->status, "confirmed", sizeof(qr->status));
++        strlcpy(qr->message, "微信登录成功。", sizeof(qr->message));
+         if (bot_token) {
+-            strlcpy(s_wechat.qr.bot_token, bot_token, sizeof(s_wechat.qr.bot_token));
++            strlcpy(qr->bot_token, bot_token, sizeof(qr->bot_token));
+         }
+         if (ilink_bot_id) {
+-            strlcpy(s_wechat.qr.ilink_bot_id, ilink_bot_id, sizeof(s_wechat.qr.ilink_bot_id));
++            strlcpy(qr->ilink_bot_id, ilink_bot_id, sizeof(qr->ilink_bot_id));
+         }
+         if (ilink_user_id) {
+-            strlcpy(s_wechat.qr.ilink_user_id, ilink_user_id, sizeof(s_wechat.qr.ilink_user_id));
++            strlcpy(qr->ilink_user_id, ilink_user_id, sizeof(qr->ilink_user_id));
+         }
+         if (baseurl && baseurl[0]) {
+-            strlcpy(s_wechat.qr.base_url, baseurl, sizeof(s_wechat.qr.base_url));
++            strlcpy(qr->base_url, baseurl, sizeof(qr->base_url));
+         } else {
+-            strlcpy(s_wechat.qr.base_url,
+-                    s_wechat.qr.current_api_base_url[0] ? s_wechat.qr.current_api_base_url :
++            strlcpy(qr->base_url,
++                    qr->current_api_base_url[0] ? qr->current_api_base_url :
+                     CAP_IM_WECHAT_DEFAULT_BASE_URL,
+-                    sizeof(s_wechat.qr.base_url));
+-        }
+-        s_wechat.qr.completed = true;
+-        s_wechat.qr.active = false;
++                    sizeof(qr->base_url));
++        }
++        qr->completed = true;
++        qr->active = false;
+     } else {
+-        strlcpy(s_wechat.qr.status, "error", sizeof(s_wechat.qr.status));
+-        strlcpy(s_wechat.qr.message, "二维码状态未知。", sizeof(s_wechat.qr.message));
++        strlcpy(qr->status, "error", sizeof(qr->status));
++        strlcpy(qr->message, "二维码状态未知。", sizeof(qr->message));
+     }
+ 
+     cJSON_Delete(root);
+     return ESP_OK;
+ }
+ 
++
++/* Network I/O uses a private session snapshot. Never hold the state lock
++ * across HTTP or let an old poll overwrite a replacement QR session. */
+ static void cap_im_wechat_qr_task(void *arg)
+ {
+     (void)arg;
+-
+-    while (1) {
+-        bool should_stop = false;
+-        bool should_break = false;
+-        bool needs_refresh = false;
+-        esp_err_t err;
+-
+-        if (cap_im_wechat_lock() != ESP_OK) {
+-            vTaskDelay(pdMS_TO_TICKS(200));
+-            continue;
+-        }
+-
+-        should_stop = s_wechat.qr.stop_requested || !s_wechat.qr.active;
+-        if (should_stop) {
++    cap_im_wechat_qr_state_t work;
++    for (;;) {
++        if (cap_im_wechat_lock() != ESP_OK) break;
++        if (!s_wechat.qr.active || s_wechat.qr.stop_requested) {
+             s_wechat.qr_task = NULL;
+             cap_im_wechat_unlock();
+             break;
+         }
+-
+-        if (cap_im_wechat_now_ms() - s_wechat.qr.started_at_ms > CAP_IM_WECHAT_QR_TTL_MS) {
+-            if (s_wechat.qr.refresh_count + 1 >= CAP_IM_WECHAT_QR_MAX_REFRESH) {
+-                strlcpy(s_wechat.qr.status, "expired", sizeof(s_wechat.qr.status));
+-                strlcpy(s_wechat.qr.message,
+-                        "二维码已多次过期，请重新生成。",
+-                        sizeof(s_wechat.qr.message));
+-                s_wechat.qr.active = false;
+-                s_wechat.qr_task = NULL;
+-                cap_im_wechat_unlock();
+-                break;
++        work = s_wechat.qr;
++        cap_im_wechat_unlock();
++        esp_err_t err = work.qrcode[0] ? cap_im_wechat_qr_poll_once(&work)
++                                       : cap_im_wechat_qr_fetch_code(&work);
++        if (cap_im_wechat_lock() != ESP_OK) break;
++        bool current = s_wechat.qr.active && !strcmp(s_wechat.qr.session_key, work.session_key);
++        if (current) {
++            bool expired = !strcmp(work.status, "expired") ||
++                cap_im_wechat_now_ms() - work.started_at_ms >= CAP_IM_WECHAT_QR_TTL_MS;
++            if (expired || (err != ESP_OK && !(err == ESP_ERR_TIMEOUT && work.qrcode[0])) ||
++                !strcmp(work.status, "error")) {
++                cap_im_wechat_qr_reset_locked();
++                strlcpy(s_wechat.qr.status, expired ? "expired" : "error", sizeof(s_wechat.qr.status));
++            } else {
++                s_wechat.qr = work;
+             }
+-
+-            s_wechat.qr.refresh_count++;
+-            cap_im_wechat_unlock();
+-            err = cap_im_wechat_qr_fetch_code_locked();
+-            if (err != ESP_OK) {
+-                if (cap_im_wechat_lock() == ESP_OK) {
+-                    strlcpy(s_wechat.qr.status, "error", sizeof(s_wechat.qr.status));
+-                    strlcpy(s_wechat.qr.message, "刷新二维码失败。", sizeof(s_wechat.qr.message));
+-                    s_wechat.qr.active = false;
+-                    s_wechat.qr_task = NULL;
+-                    cap_im_wechat_unlock();
+-                }
+-                break;
+-            }
+-            vTaskDelay(pdMS_TO_TICKS(500));
+-            continue;
+-        }
+-
++        }
+         cap_im_wechat_unlock();
+-        err = cap_im_wechat_qr_poll_once_locked();
+-
+-        if (cap_im_wechat_lock() != ESP_OK) {
+-            vTaskDelay(pdMS_TO_TICKS(200));
+-            continue;
+-        }
+-
+-        if (err == ESP_ERR_TIMEOUT) {
+-            if (s_wechat.qr.refresh_count + 1 >= CAP_IM_WECHAT_QR_MAX_REFRESH) {
+-                s_wechat.qr.active = false;
+-                s_wechat.qr_task = NULL;
+-                cap_im_wechat_unlock();
+-                break;
+-            }
+-            s_wechat.qr.refresh_count++;
+-            needs_refresh = true;
+-        } else if (err != ESP_OK) {
+-            strlcpy(s_wechat.qr.status, "error", sizeof(s_wechat.qr.status));
+-            snprintf(s_wechat.qr.message,
+-                     sizeof(s_wechat.qr.message),
+-                     "轮询扫码状态失败: %s",
+-                     esp_err_to_name(err));
+-            s_wechat.qr.active = false;
+-            should_break = true;
+-        } else if (!s_wechat.qr.active) {
+-            should_break = true;
+-        }
+-
+-        cap_im_wechat_unlock();
+-
+-        if (needs_refresh) {
+-            err = cap_im_wechat_qr_fetch_code_locked();
+-            if (err != ESP_OK) {
+-                if (cap_im_wechat_lock() == ESP_OK) {
+-                    strlcpy(s_wechat.qr.status, "error", sizeof(s_wechat.qr.status));
+-                    strlcpy(s_wechat.qr.message, "刷新二维码失败。", sizeof(s_wechat.qr.message));
+-                    s_wechat.qr.active = false;
+-                    s_wechat.qr_task = NULL;
+-                    cap_im_wechat_unlock();
+-                }
+-                break;
+-            }
+-        }
+-
+-        if (should_break) {
+-            if (cap_im_wechat_lock() == ESP_OK) {
+-                s_wechat.qr_task = NULL;
+-                cap_im_wechat_unlock();
+-            }
+-            break;
+-        }
+-
+-        vTaskDelay(pdMS_TO_TICKS(1000));
+-    }
+-
++        memset(&work, 0, sizeof(work));
++        if (current) vTaskDelay(pdMS_TO_TICKS(1000));
++    }
+     claw_task_delete(NULL);
+ }
+--- a/components/claw_capabilities/cap_system/src/cap_system.c
++++ b/components/claw_capabilities/cap_system/src/cap_system.c
+@@ -127,7 +127,8 @@
+ 
+     config.sync_cb = cap_system_time_sync_notification_cb;
+     err = esp_netif_sntp_init(&config);
+-    if (err != ESP_OK) {
++    const bool owns_sntp = err == ESP_OK;
++    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
+         ESP_LOGE(TAG, "sync with sntp init failed: %s", esp_err_to_name(err));
+         return err;
+     }
+@@ -149,7 +150,7 @@
+     }
+ 
+ done:
+-    esp_netif_sntp_deinit();
++    if (owns_sntp) esp_netif_sntp_deinit();
+     return err;
+ }
+ 
+--- a/components/common/app_claw/CMakeLists.txt
++++ b/components/common/app_claw/CMakeLists.txt
+@@ -1,7 +1,6 @@
+ 
+ set(app_claw_srcs
+     "app_claw.c"
+-    "app_claw_hw_bridge.c"
+     "app_capabilities.c"
+     "app_lua_modules.c"
+ )
+--- a/components/common/app_claw/app_claw.c
++++ b/components/common/app_claw/app_claw.c
+@@ -4,9 +4,7 @@
+  * SPDX-License-Identifier: Apache-2.0
+  */
+ #include "app_claw.h"
+-#include "audio_hub.h"
+ #include "app_claw_cli.h"
+-#include "app_claw_hw_bridge.h"
+ #include "app_capabilities.h"
+ #if CONFIG_APP_CLAW_SYSTEM_UI_ENABLE
+ #include "system_ui.h"
+@@ -382,23 +380,6 @@
+ static app_claw_network_ready_fn s_network_ready;
+ static void *s_network_ready_user_ctx;
+ 
+-static void app_claw_audio_start_service(void)
+-{
+-    static const audio_hub_config_t config = {
+-        .mixer = {
+-            .sample_rate = 16000, .channels = 1, .bits = 16, .frame_ms = 20,
+-            .system_full_gain = 1.0f, .app_full_gain = 1.0f, .app_ducked_gain = 0.3f,
+-            .duck_release_ms = 300, .output_volume = 80,
+-        },
+-        .capture = {
+-            .sample_rate = 16000, .channels = 1, .bits = 16, .frame_ms = 20, .ring_frames = 8,
+-        },
+-    };
+-    esp_err_t err = audio_hub_start(&config);
+-    if (err != ESP_OK) {
+-        ESP_LOGW(TAG, "audio_hub_start skipped: %s", esp_err_to_name(err));
+-    }
+-}
+ 
+ static esp_err_t app_claw_ensure_config_lock(void)
+ {
+@@ -741,13 +722,6 @@
+     ESP_RETURN_ON_ERROR(app_claw_store_current_config(config), TAG, "Failed to store Claw config");
+     ESP_RETURN_ON_ERROR(build_storage_paths(&paths), TAG, "Failed to resolve storage paths");
+ 
+-    esp_err_t hw_err = app_claw_hw_bridge_register_board_devices();
+-    if (hw_err != ESP_OK) {
+-        ESP_LOGW(TAG, "hw bridge register skipped/failed: %s", esp_err_to_name(hw_err));
+-    }
+-
+-    app_claw_audio_start_service();
+-
+ #if CONFIG_APP_CLAW_CAP_EVENT_ROUTER
+     router_config.default_route_messages_to_agent = true;
+     router_config.rules_path = paths.router_rules_path;
+--- a/components/common/app_claw/idf_component.yml
++++ b/components/common/app_claw/idf_component.yml
+@@ -1,12 +1,6 @@
+ dependencies:
+   claw_hw_registry:
+     path: ../claw_hw_registry
+-
+-  audio_hub:
+-    path: ../audio_hub
+-
+-  cap_boards:
+-    path: ../../claw_capabilities/cap_boards
+ 
+   cap_files:
+     rules:
+@@ -121,96 +115,19 @@
+   skill_builder:
+     path: ../../common/skill_builder
+ 
+-  lua_module_builder:
+-    path: ../../common/lua_module_builder
+ 
+-  system_ui:
+-    rules:
+-      - if: $CONFIG{ESP_BOARD_DEV_DISPLAY_LCD_SUPPORT} == True && $CONFIG{APP_CLAW_SYSTEM_UI_ENABLE} == True
+-    path: ../system_ui
+ 
+-  # --- lua_driver (hardware peripheral drivers) ---
+ 
+-  lua_driver_adc:
+-    rules:
+-      - if: $CONFIG{APP_CLAW_CAP_LUA} == True
+-      - if: $CONFIG{APP_CLAW_LUA_DRIVER_ADC} == True
+-    path: ../../lua_modules/lua_driver_adc
+ 
+-  lua_driver_gpio:
+-    rules:
+-      - if: $CONFIG{APP_CLAW_CAP_LUA} == True
+-      - if: $CONFIG{APP_CLAW_LUA_DRIVER_GPIO} == True
+-    path: ../../lua_modules/lua_driver_gpio
+ 
+-  lua_driver_i2c:
+-    rules:
+-      - if: $CONFIG{APP_CLAW_CAP_LUA} == True
+-      - if: $CONFIG{APP_CLAW_LUA_DRIVER_I2C} == True
+-    path: ../../lua_modules/lua_driver_i2c
+ 
+-  lua_driver_mcpwm:
+-    rules:
+-      - if: $CONFIG{APP_CLAW_CAP_LUA} == True
+-      - if: $CONFIG{APP_CLAW_LUA_DRIVER_MCPWM} == True
+-    path: ../../lua_modules/lua_driver_mcpwm
+ 
+-  lua_driver_pcnt:
+-    rules:
+-      - if: $CONFIG{APP_CLAW_CAP_LUA} == True
+-      - if: $CONFIG{APP_CLAW_LUA_DRIVER_PCNT} == True
+-    path: ../../lua_modules/lua_driver_pcnt
+ 
+-  lua_driver_rmt:
+-    rules:
+-      - if: $CONFIG{APP_CLAW_CAP_LUA} == True
+-      - if: $CONFIG{APP_CLAW_LUA_DRIVER_RMT} == True
+-    path: ../../lua_modules/lua_driver_rmt
+ 
+-  lua_driver_touch:
+-    rules:
+-      - if: $CONFIG{APP_CLAW_CAP_LUA} == True
+-      - if: $CONFIG{APP_CLAW_LUA_DRIVER_TOUCH} == True
+-    path: ../../lua_modules/lua_driver_touch
+ 
+-  lua_driver_uart:
+-    rules:
+-      - if: $CONFIG{APP_CLAW_CAP_LUA} == True
+-      - if: $CONFIG{APP_CLAW_LUA_DRIVER_UART} == True
+-    path: ../../lua_modules/lua_driver_uart
+ 
+-  # --- lua_module (higher-level modules) ---
+ 
+-  lua_module_audio:
+-    rules:
+-      - if: $CONFIG{APP_CLAW_CAP_LUA} == True
+-      - if: $CONFIG{APP_CLAW_LUA_MODULE_AUDIO} == True
+-      - if: $CONFIG{ESP_BOARD_DEV_AUDIO_CODEC_SUPPORT} == True
+-    path: ../../lua_modules/lua_module_audio
+ 
+-  lua_module_board_manager:
+-    rules:
+-      - if: $CONFIG{APP_CLAW_CAP_LUA} == True
+-      - if: $CONFIG{APP_CLAW_LUA_MODULE_BOARD_MANAGER} == True
+-    path: ../../lua_modules/lua_module_board_manager
+-
+-  lua_module_button:
+-    rules:
+-      - if: $CONFIG{APP_CLAW_CAP_LUA} == True
+-      - if: $CONFIG{APP_CLAW_LUA_MODULE_BUTTON} == True
+-    path: ../../lua_modules/lua_module_button
+-
+-  lua_module_ble:
+-    rules:
+-      - if: $CONFIG{APP_CLAW_CAP_LUA} == True
+-      - if: $CONFIG{APP_CLAW_LUA_MODULE_BLE} == True
+-    path: ../../lua_modules/lua_module_ble
+-
+-  lua_module_ble_hid:
+-    rules:
+-      - if: $CONFIG{APP_CLAW_CAP_LUA} == True
+-      - if: $CONFIG{APP_CLAW_LUA_MODULE_BLE_HID} == True
+-    path: ../../lua_modules/lua_module_ble_hid
+ 
+   lua_module_call_capability:
+     rules:
+@@ -218,12 +135,6 @@
+       - if: $CONFIG{APP_CLAW_LUA_MODULE_CAPABILITY} == True
+     path: ../../lua_modules/lua_module_call_capability
+ 
+-  lua_module_camera:
+-    rules:
+-      - if: $CONFIG{APP_CLAW_CAP_LUA} == True
+-      - if: $CONFIG{APP_CLAW_LUA_MODULE_CAMERA} == True
+-      - if: $CONFIG{ESP_BOARD_DEV_CAMERA_SUPPORT} == True
+-    path: ../../lua_modules/lua_module_camera
+ 
+   lua_module_delay:
+     rules:
+@@ -231,17 +142,7 @@
+       - if: $CONFIG{APP_CLAW_LUA_MODULE_DELAY} == True
+     path: ../../lua_modules/lua_module_delay
+ 
+-  lua_module_display:
+-    rules:
+-      - if: $CONFIG{APP_CLAW_CAP_LUA} == True
+-      - if: $CONFIG{APP_CLAW_LUA_MODULE_DISPLAY} == True
+-    path: ../../lua_modules/lua_module_display
+ 
+-  lua_module_environmental_sensor:
+-    rules:
+-      - if: $CONFIG{APP_CLAW_CAP_LUA} == True
+-      - if: $CONFIG{APP_CLAW_LUA_MODULE_ENVIRONMENTAL_SENSOR} == True
+-    path: ../../lua_modules/lua_module_environmental_sensor
+ 
+   lua_module_event_publisher:
+     rules:
+@@ -267,79 +168,17 @@
+       - if: $CONFIG{APP_CLAW_LUA_MODULE_THREAD} == True
+     path: ../../lua_modules/lua_module_thread
+ 
+-  lua_module_fuel_gauge:
+-    rules:
+-      - if: $CONFIG{APP_CLAW_CAP_LUA} == True
+-      - if: $CONFIG{APP_CLAW_LUA_MODULE_FUEL_GAUGE} == True
+-    path: ../../lua_modules/lua_module_fuel_gauge
+ 
+-  lua_module_image:
+-    rules:
+-      - if: $CONFIG{APP_CLAW_CAP_LUA} == True
+-      - if: $CONFIG{APP_CLAW_LUA_MODULE_IMAGE} == True
+-    path: ../../lua_modules/lua_module_image
+ 
+-  lua_module_imu:
+-    rules:
+-      - if: $CONFIG{APP_CLAW_CAP_LUA} == True
+-      - if: $CONFIG{APP_CLAW_LUA_MODULE_IMU} == True
+-    path: ../../lua_modules/lua_module_imu
+ 
+-  lua_module_ir:
+-    rules:
+-      - if: $CONFIG{APP_CLAW_CAP_LUA} == True
+-      - if: $CONFIG{APP_CLAW_LUA_MODULE_IR} == True
+-    path: ../../lua_modules/lua_module_ir
+ 
+-  lua_module_knob:
+-    rules:
+-      - if: $CONFIG{APP_CLAW_CAP_LUA} == True
+-      - if: $CONFIG{APP_CLAW_LUA_MODULE_KNOB} == True
+-    path: ../../lua_modules/lua_module_knob
+ 
+-  lua_module_lcd:
+-    rules:
+-      - if: $CONFIG{APP_CLAW_CAP_LUA} == True
+-      - if: $CONFIG{APP_CLAW_LUA_MODULE_LCD} == True
+-    path: ../../lua_modules/lua_module_lcd
+ 
+-  lua_module_lcd_touch:
+-    rules:
+-      - if: $CONFIG{APP_CLAW_CAP_LUA} == True
+-      - if: $CONFIG{APP_CLAW_LUA_MODULE_LCD_TOUCH} == True
+-      - if: $CONFIG{ESP_BOARD_DEV_LCD_TOUCH_SUPPORT} == True
+-      - if: $CONFIG{ESP_BOARD_DEV_LCD_TOUCH_SUB_I2C_SUPPORT} == True
+-    path: ../../lua_modules/lua_module_lcd_touch
+ 
+-  lua_module_ledc:
+-    rules:
+-      - if: $CONFIG{APP_CLAW_CAP_LUA} == True
+-      - if: $CONFIG{APP_CLAW_LUA_MODULE_LEDC} == True
+-    path: ../../lua_modules/lua_module_ledc
+ 
+-  lua_module_led_strip:
+-    rules:
+-      - if: $CONFIG{APP_CLAW_CAP_LUA} == True
+-      - if: $CONFIG{APP_CLAW_LUA_MODULE_LED_STRIP} == True
+-    path: ../../lua_modules/lua_module_led_strip
+ 
+-  lua_module_lvgl:
+-    rules:
+-      - if: $CONFIG{APP_CLAW_CAP_LUA} == True
+-      - if: $CONFIG{APP_CLAW_LUA_MODULE_LVGL} == True
+-    path: ../../lua_modules/lua_module_lvgl
+ 
+-  lua_module_magnetometer:
+-    rules:
+-      - if: $CONFIG{APP_CLAW_CAP_LUA} == True
+-      - if: $CONFIG{APP_CLAW_LUA_MODULE_MAGNETOMETER} == True
+-    path: ../../lua_modules/lua_module_magnetometer
+ 
+-  lua_module_sci:
+-    rules:
+-      - if: $CONFIG{APP_CLAW_CAP_LUA} == True
+-      - if: $CONFIG{APP_CLAW_LUA_MODULE_SCI} == True
+-    path: ../../lua_modules/lua_module_sci
+ 
+   lua_module_storage:
+     rules:
+@@ -353,9 +192,3 @@
+       - if: $CONFIG{APP_CLAW_LUA_MODULE_SYSTEM} == True
+     path: ../../lua_modules/lua_module_system
+ 
+-  lua_module_vision:
+-    rules:
+-      - if: $CONFIG{APP_CLAW_CAP_LUA} == True
+-      - if: $CONFIG{ESP_BOARD_DEV_CAMERA_SUPPORT} == True
+-      - if: $CONFIG{APP_CLAW_LUA_MODULE_VISION} == True
+-    path: ../../lua_modules/lua_module_vision
+--- a/components/lua_modules/lua_module_storage/src/lua_module_storage.c
++++ b/components/lua_modules/lua_module_storage/src/lua_module_storage.c
+@@ -16,7 +16,6 @@
+ #include "lauxlib.h"
+ #include "cap_lua.h"
+ #include "claw_paths.h"
+-#include "esp_vfs_fat.h"
+ 
+ /* The writable data root is owned by claw_paths; resolve it on each call so the
+  * module always sees the current mount point (flash partition or SD card). */
+@@ -242,11 +241,10 @@
+             return luaL_error(L, "failed to allocate listdir path buffer");
+         }
+ 
+-        if (path_len > 0 && path[path_len - 1] == '/') {
+-            snprintf(full_path, full_len, "%s%s", path, entry->d_name);
+-        } else {
+-            snprintf(full_path, full_len, "%s/%s", path, entry->d_name);
+-        }
++        memcpy(full_path, path, path_len);
++        size_t position = path_len;
++        if (!position || path[position - 1] != '/') full_path[position++] = '/';
++        memcpy(full_path + position, entry->d_name, name_len + 1);
+ 
+         if (stat(full_path, &st) == 0) {
+             lua_module_storage_push_stat_table(L, entry->d_name, &st);
+@@ -300,7 +298,7 @@
+         return luaL_error(L, "storage root is not configured");
+     }
+ 
+-    esp_err_t err = esp_vfs_fat_info(base_path, &total, &free_bytes);
++    esp_err_t err = claw_paths_get_space(CLAW_PATH_DATA, &total, &free_bytes);
+ 
+     if (err != ESP_OK) {
+         return luaL_error(L, "failed to query storage free space: %s", esp_err_to_name(err));

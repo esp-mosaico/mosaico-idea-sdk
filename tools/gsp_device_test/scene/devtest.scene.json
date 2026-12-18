@@ -1,0 +1,14 @@
+{
+ "note": "GSP device-test scene (tools/gsp_device_test/make_scene.py). Built only with -D MOSAICO_GSP_DEVICE_TEST_SCENE=<this file>; the device frame must equal the simulator's.",
+ "screen": "devtest",
+ "w": 480,
+ "h": 480,
+ "screen_bg": "#000000",
+ "swipe": false,
+ "fragments": [
+  "fragments/bars.json",
+  "fragments/text.json",
+  "fragments/icons.json",
+  "fragments/shapes.json"
+ ]
+}

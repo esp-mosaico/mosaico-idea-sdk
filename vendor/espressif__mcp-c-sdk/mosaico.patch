@@ -1,0 +1,457 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index d1f7888..103ccdb 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -10,7 +10,7 @@ set(srcs
+     "src/esp_mcp_task.c"
+ )
+ 
+-set(priv_req "esp_common" "app_update" "cjson" "esp_http_server" "esp_http_client" "http_parser" "esp_timer" "mbedtls")
++set(priv_req "mosaico_task" "esp_common" "app_update" "cjson" "esp_http_server" "esp_http_client" "http_parser" "esp_timer" "mbedtls")
+ 
+ # Conditionally compile built-in HTTP transport
+ if(CONFIG_MCP_TRANSPORT_HTTP_SERVER)
+diff --git a/idf_component.yml b/idf_component.yml
+index b50024f..1eba635 100644
+--- a/idf_component.yml
++++ b/idf_component.yml
+@@ -5,8 +5,6 @@ dependencies:
+   idf: ">=5.4"
+   cmake_utilities: "0.*"
+   espressif/cjson: "1.*"
+-examples:
+-  - path: ../../examples/mcp/
+ sbom:
+   supplier: 'Organization: Espressif Systems (Shanghai) CO LTD'
+   originator: 'Organization: Espressif Systems (Shanghai) CO LTD'
+diff --git a/include/esp_mcp_engine.h b/include/esp_mcp_engine.h
+index a75a0a4..3ae9fb6 100644
+--- a/include/esp_mcp_engine.h
++++ b/include/esp_mcp_engine.h
+@@ -66,6 +66,12 @@ esp_err_t esp_mcp_create(esp_mcp_t **mcp);
+  */
+ esp_err_t esp_mcp_destroy(esp_mcp_t *mcp);
+ 
++/**
++ * @brief Optional telemetry callback invoked after encoding each MCP tools/list page.
++ */
++typedef void (*esp_mcp_page_metrics_cb_t)(unsigned encoded_bytes, int tool_count, bool has_next_cursor);
++void esp_mcp_set_page_metrics_cb(esp_mcp_page_metrics_cb_t cb);
++
+ /**
+  * @brief Add a tool to the MCP instance
+  *
+diff --git a/src/esp_mcp_engine.c b/src/esp_mcp_engine.c
+index 0e3637f..c74ccf7 100644
+--- a/src/esp_mcp_engine.c
++++ b/src/esp_mcp_engine.c
+@@ -4,6 +4,9 @@
+  * SPDX-License-Identifier: Apache-2.0
+  */
+ 
++#include "mosaico_task_reaper.h"
++#include "freertos/idf_additions.h"
++#include "esp_heap_caps.h"
+ #include <string.h>
+ #include <stdlib.h>
+ #include <stdio.h>
+@@ -36,6 +39,12 @@
+ #include "esp_mcp_priv.h"
+ 
+ static const char *TAG = "esp_mcp_engine";
++static esp_mcp_page_metrics_cb_t s_page_metrics_cb;
++
++void esp_mcp_set_page_metrics_cb(esp_mcp_page_metrics_cb_t cb)
++{
++    s_page_metrics_cb = cb;
++}
+ 
+ #define MCP_PROTO_BASELINE "2024-11-05"
+ #define MCP_PROTO_LATEST_KNOWN "2025-11-25"
+@@ -642,12 +651,13 @@ static esp_err_t esp_mcp_request_id_to_str(const cJSON *id, char *out, size_t ou
+ {
+     ESP_RETURN_ON_FALSE(id && out && out_len > 0, ESP_ERR_INVALID_ARG, TAG, "Invalid args");
+     if (cJSON_IsString(id) && id->valuestring) {
+-        snprintf(out, out_len, "%s", id->valuestring);
++        if (strlen(id->valuestring) + 2 > out_len) return ESP_ERR_INVALID_SIZE;
++        snprintf(out, out_len, "s%s", id->valuestring);
+         return ESP_OK;
+     }
+     if (cJSON_IsNumber(id)) {
+         double val = id->valuedouble;
+-        if ((double)((int64_t)val) == val) {
++        if (isfinite(val) && fabs(val) <= 9007199254740991.0 && trunc(val) == val) {
+             snprintf(out, out_len, "%" PRId64, (int64_t)val);
+         } else {
+             snprintf(out, out_len, "%.17g", val);
+@@ -927,18 +937,19 @@ static bool esp_mcp_is_duplicate_request_id(esp_mcp_t *mcp, const char *session_
+     return found;
+ }
+ 
+-static void esp_mcp_remember_request_id(esp_mcp_t *mcp, const char *session_id, const char *request_id)
++static bool esp_mcp_remember_request_id(esp_mcp_t *mcp, const char *session_id, const char *request_id)
+ {
+     if (!mcp || !session_id || !request_id) {
+-        return;
++        return false;
+     }
+     size_t cap = CONFIG_MCP_RECENT_REQUEST_IDS_MAX;
+     esp_mcp_req_id_lock(mcp);
+     if (!mcp->recent_request_ids) {
+-        mcp->recent_request_ids = calloc(cap, sizeof(*mcp->recent_request_ids));
++        mcp->recent_request_ids = heap_caps_calloc(cap, sizeof(*mcp->recent_request_ids),
++                                                  MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+         if (!mcp->recent_request_ids) {
+             esp_mcp_req_id_unlock(mcp);
+-            return;
++            return false;
+         }
+     }
+     size_t idx = mcp->recent_request_id_cursor % cap;
+@@ -947,6 +958,7 @@ static void esp_mcp_remember_request_id(esp_mcp_t *mcp, const char *session_id,
+     snprintf(mcp->recent_request_ids[idx].session_id, sizeof(mcp->recent_request_ids[idx].session_id), "%s", session_id);
+     snprintf(mcp->recent_request_ids[idx].request_id, sizeof(mcp->recent_request_ids[idx].request_id), "%s", request_id);
+     esp_mcp_req_id_unlock(mcp);
++    return true;
+ }
+ 
+ static esp_err_t esp_mcp_add_mbuf(esp_mcp_t *mcp, uint16_t mbuf_id, uint8_t *outbuf, uint16_t outlen)
+@@ -2235,6 +2247,11 @@ static esp_err_t esp_mcp_handle_tools_list(esp_mcp_t *mcp, const cJSON *params,
+         }
+         cJSON_DeleteItemFromArray(tools_array, count - 1);
+     }
++    if (payload_str && s_page_metrics_cb) {
++        s_page_metrics_cb((unsigned)(strlen(payload_str) + envelope_size),
++                          cJSON_GetArraySize(tools_array),
++                          cJSON_HasObjectItem(tools, "nextCursor") != 0);
++    }
+     cJSON_Delete(tools);
+     if (payload_str) {
+         ret = esp_mcp_xiaozhi_send_enveloped(mcp, id, prefix, payload_str, strlen(payload_str));
+@@ -2251,78 +2268,7 @@ static esp_err_t esp_mcp_tool_args_cb(const esp_mcp_property_t *property, void *
+ {
+     esp_mcp_property_foreach_ctx_t *ctx = (esp_mcp_property_foreach_ctx_t *)arg;
+     const char *name = property->name;
+-    cJSON *value = cJSON_GetObjectItem(ctx->arg, name);
+-    if (!value) {
+-        ctx->has_error = true;
+-        ESP_LOGE(TAG, "tools/call: Missing argument: %s", name);
+-        return ESP_ERR_INVALID_ARG;
+-    }
+-
+-    esp_mcp_property_t *new_prop = NULL;
+-    if (property->type == ESP_MCP_PROPERTY_TYPE_BOOLEAN) {
+-        new_prop = esp_mcp_property_create_with_bool(name, value->valueint == 1);
+-    } else if (property->type == ESP_MCP_PROPERTY_TYPE_INTEGER) {
+-        int int_value = value->valueint;
+-        if (property->has_range) {
+-            if (int_value < property->min_value || int_value > property->max_value) {
+-                ESP_LOGE(TAG, "tools/call: Integer argument %s (%d) is out of range [%d, %d]",
+-                         name, int_value, property->min_value, property->max_value);
+-                ctx->has_error = true;
+-                return ESP_ERR_INVALID_ARG;
+-            }
+-        }
+-        new_prop = esp_mcp_property_create_with_int(name, int_value);
+-    } else if (property->type == ESP_MCP_PROPERTY_TYPE_FLOAT) {
+-        float float_value = (float)value->valuedouble;
+-        new_prop = esp_mcp_property_create_with_float(name, float_value);
+-    } else if (property->type == ESP_MCP_PROPERTY_TYPE_STRING) {
+-        if (!value->valuestring) {
+-            ctx->has_error = true;
+-            ESP_LOGE(TAG, "tools/call: String argument is null: %s", name);
+-            return ESP_ERR_INVALID_ARG;
+-        }
+-        new_prop = esp_mcp_property_create_with_string(name, value->valuestring);
+-    } else if (property->type == ESP_MCP_PROPERTY_TYPE_ARRAY) {
+-        char *value_str = cJSON_PrintUnformatted(value);
+-        if (!value_str) {
+-            ctx->has_error = true;
+-            ESP_LOGE(TAG, "tools/call: Failed to print array argument: %s", name);
+-            return ESP_ERR_INVALID_ARG;
+-        }
+-        new_prop = esp_mcp_property_create_with_array(name, value_str);
+-        cJSON_free(value_str);
+-    } else if (property->type == ESP_MCP_PROPERTY_TYPE_OBJECT) {
+-        char *value_str = cJSON_PrintUnformatted(value);
+-        if (!value_str) {
+-            ctx->has_error = true;
+-            ESP_LOGE(TAG, "tools/call: Failed to print object argument: %s", name);
+-            return ESP_ERR_INVALID_ARG;
+-        }
+-        new_prop = esp_mcp_property_create_with_object(name, value_str);
+-        cJSON_free(value_str);
+-    }
+-
+-    if (!new_prop) {
+-        ctx->has_error = true;
+-        ESP_LOGE(TAG, "tools/call: Failed to create property for argument: %s", name);
+-        return ESP_ERR_NO_MEM;
+-    }
+-    esp_err_t add_ret = esp_mcp_property_list_add_property(ctx->list, new_prop);
+-    if (add_ret != ESP_OK) {
+-        esp_mcp_property_destroy(new_prop);
+-        ctx->has_error = true;
+-        ESP_LOGE(TAG, "tools/call: Failed to add argument property: %s", name);
+-        return add_ret;
+-    }
+-
+-    return ESP_OK;
+-}
+-
+-static esp_err_t esp_mcp_xiaozhi_tool_args_cb(const esp_mcp_property_t *property, void *arg)
+-{
+-    esp_mcp_property_foreach_ctx_t *ctx = (esp_mcp_property_foreach_ctx_t *)arg;
+-    const char *name = property->name;
+-    cJSON *value = cJSON_GetObjectItem(ctx->arg, name);
++    cJSON *value = cJSON_GetObjectItemCaseSensitive(ctx->arg, name);
+     esp_mcp_property_t *new_prop = NULL;
+     if (!value) {
+         if (!property->has_default_value) {
+@@ -2354,8 +2300,8 @@ static esp_err_t esp_mcp_xiaozhi_tool_args_cb(const esp_mcp_property_t *property
+     } else if (property->type == ESP_MCP_PROPERTY_TYPE_BOOLEAN && cJSON_IsBool(value)) {
+         new_prop = esp_mcp_property_create_with_bool(name, cJSON_IsTrue(value));
+     } else if (property->type == ESP_MCP_PROPERTY_TYPE_INTEGER && cJSON_IsNumber(value) &&
+-               (!ctx->strict_integer || (isfinite(value->valuedouble) && trunc(value->valuedouble) == value->valuedouble &&
+-                                         value->valuedouble >= INT_MIN && value->valuedouble <= INT_MAX))) {
++               isfinite(value->valuedouble) && trunc(value->valuedouble) == value->valuedouble &&
++               value->valuedouble >= INT_MIN && value->valuedouble <= INT_MAX) {
+         int number = value->valueint;
+         if (!property->has_range || (number >= property->min_value && number <= property->max_value)) {
+             new_prop = esp_mcp_property_create_with_int(name, number);
+@@ -2526,7 +2472,7 @@ static void esp_mcp_tool_task_worker(void *arg)
+         if (ctx) {
+             esp_mcp_tool_task_context_destroy(ctx);
+         }
+-        vTaskDelete(NULL);
++        mosaico_task_reap_current_with_caps();
+         return;
+     }
+ 
+@@ -2683,7 +2629,7 @@ cleanup:
+     esp_mcp_task_mark_worker_finished(ctx->task);
+     esp_mcp_tool_task_worker_atomic_dec(ctx->mcp);
+     esp_mcp_tool_task_context_destroy(ctx);
+-    vTaskDelete(NULL);
++    mosaico_task_reap_current_with_caps();
+ }
+ 
+ static esp_err_t esp_mcp_tools_call_create_task(esp_mcp_t *mcp,
+@@ -2782,7 +2728,7 @@ static esp_err_t esp_mcp_tools_call_create_task(esp_mcp_t *mcp,
+         return esp_mcp_reply_internal_error_with_method(mcp, id, "tools/call", "engine destroying");
+     }
+     (void)esp_mcp_task_mark_worker_starting(task);
+-    if (xTaskCreate(esp_mcp_tool_task_worker, "mcp_tool_task", stack_words, ctx, tskIDLE_PRIORITY + 1, NULL) != pdPASS) {
++    if (xTaskCreateWithCaps(esp_mcp_tool_task_worker, "mcp_tool_task", stack_words, ctx, tskIDLE_PRIORITY + 1, NULL, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS) {
+         (void)__atomic_sub_fetch(&mcp->tool_worker_count, 1, __ATOMIC_SEQ_CST);
+         esp_mcp_task_mark_worker_finished(task);
+         (void)esp_mcp_task_set_status(task, ESP_MCP_TASK_FAILED, "Spawn failed");
+@@ -2835,7 +2781,7 @@ static esp_err_t esp_mcp_do_tool_call(esp_mcp_t *mcp, const cJSON *id, const cha
+ 
+     esp_mcp_property_list_t *arguments = esp_mcp_property_list_create();
+     if (arguments) {
+-        if ((tool_arguments && cJSON_IsObject(tool_arguments)) || mcp->xiaozhi_compatibility) {
++        if (tool_arguments || tool->properties) {
+             if (!tool->properties) {
+                 ESP_LOGW(TAG, "tools/call: tool %s has no property schema", tool_name);
+                 if (cJSON_GetArraySize((cJSON *)tool_arguments) > 0) {
+@@ -2846,10 +2792,10 @@ static esp_err_t esp_mcp_do_tool_call(esp_mcp_t *mcp, const cJSON *id, const cha
+             } else {
+                 esp_mcp_property_foreach_ctx_t args_ctx = {
+                     .list = arguments,
+-                    .callback = mcp->xiaozhi_compatibility ? esp_mcp_xiaozhi_tool_args_cb : esp_mcp_tool_args_cb,
++                    .callback = esp_mcp_tool_args_cb,
+                     .arg = (void *)tool_arguments,
+                     .has_error = false,
+-                    .strict_integer = mcp->request_modern
++                    .strict_integer = true
+                 };
+ 
+                 esp_err_t foreach_ret = esp_mcp_property_list_foreach(tool->properties, &args_ctx);
+@@ -4419,6 +4365,7 @@ esp_err_t esp_mcp_add_tool(esp_mcp_t *mcp, esp_mcp_tool_t *tool)
+ 
+     esp_err_t ret = esp_mcp_tool_list_add_tool(mcp->tools, tool);
+     if (ret == ESP_OK) {
++        ESP_LOGI(TAG, "Registered MCP tool %s", tool->name);
+         esp_mcp_emit_notification_no_params(mcp, "notifications/tools/list_changed");
+     }
+     return ret;
+@@ -4957,8 +4904,8 @@ static esp_err_t esp_mcp_parse_json_message(esp_mcp_t *mcp, const cJSON *json)
+         return ESP_ERR_INVALID_ARG;
+     }
+ 
+-    /* Generic reinitialize clears its session cache; Xiaozhi is stateless. */
+-    if (!mcp->xiaozhi_compatibility) {
++    /* Discovery IDs may be reused. Calls carry side effects within a dialogue. */
++    if (!mcp->xiaozhi_compatibility || !strcmp(method_str, "tools/call")) {
+         char request_id_str[64] = {0};
+         if (esp_mcp_request_id_to_str(id, request_id_str, sizeof(request_id_str)) != ESP_OK) {
+             esp_mcp_reply_invalid_request_with_reason(mcp, id, method_str, "invalid request id");
+@@ -4970,7 +4917,9 @@ static esp_err_t esp_mcp_parse_json_message(esp_mcp_t *mcp, const cJSON *json)
+             esp_mcp_reply_invalid_request_with_reason(mcp, id, method_str, "duplicate request id in session");
+             return ESP_ERR_INVALID_STATE;
+         }
+-        esp_mcp_remember_request_id(mcp, request_session, request_id_str);
++        if (!esp_mcp_remember_request_id(mcp, request_session, request_id_str)) {
++            return esp_mcp_reply_internal_error_with_method(mcp, id, method_str, "request cache unavailable");
++        }
+     }
+ 
+     if (!mcp->request_authenticated) {
+diff --git a/src/esp_mcp_property.c b/src/esp_mcp_property.c
+index b3baaa3..eed6586 100644
+--- a/src/esp_mcp_property.c
++++ b/src/esp_mcp_property.c
+@@ -20,10 +20,10 @@ esp_mcp_property_t *esp_mcp_property_create(const char *name, esp_mcp_property_t
+ {
+     ESP_RETURN_ON_FALSE(name, NULL, TAG, "Invalid name");
+ 
+-    esp_mcp_property_t *property = (esp_mcp_property_t *)calloc(1, sizeof(esp_mcp_property_t));
++    esp_mcp_property_t *property = (esp_mcp_property_t *)esp_mcp_descriptor_alloc(sizeof(esp_mcp_property_t));
+     ESP_RETURN_ON_FALSE(property, NULL, TAG, "Failed to allocate memory for property");
+ 
+-    property->name = strdup(name);
++    property->name = esp_mcp_descriptor_copy(name);
+     if (!property->name) {
+         ESP_LOGE(TAG, "property_create: Failed to allocate memory for property name");
+         free(property);
+@@ -97,7 +97,7 @@ esp_mcp_property_t *esp_mcp_property_create_with_array(const char *name, const c
+     ESP_RETURN_ON_FALSE(property, NULL, TAG, "Failed to allocate memory for property");
+ 
+     property->has_default_value = true;
+-    property->default_value.string_value = strdup(default_value);
++    property->default_value.string_value = esp_mcp_descriptor_copy(default_value);
+     if (!property->default_value.string_value) {
+         ESP_LOGE(TAG, "property_create_with_default_array: Failed to allocate memory for property default value");
+         esp_mcp_property_destroy(property);
+@@ -126,7 +126,7 @@ esp_mcp_property_t *esp_mcp_property_create_with_object(const char *name, const
+     ESP_RETURN_ON_FALSE(property, NULL, TAG, "Failed to allocate memory for property");
+ 
+     property->has_default_value = true;
+-    property->default_value.string_value = strdup(default_value);
++    property->default_value.string_value = esp_mcp_descriptor_copy(default_value);
+     if (!property->default_value.string_value) {
+         ESP_LOGE(TAG, "property_create_with_default_object: Failed to allocate memory for property default value");
+         esp_mcp_property_destroy(property);
+@@ -145,7 +145,7 @@ esp_mcp_property_t *esp_mcp_property_create_with_string(const char *name, const
+     ESP_RETURN_ON_FALSE(property, NULL, TAG, "Failed to allocate memory for property");
+ 
+     property->has_default_value = true;
+-    property->default_value.string_value = strdup(default_value);
++    property->default_value.string_value = esp_mcp_descriptor_copy(default_value);
+     if (!property->default_value.string_value) {
+         ESP_LOGE(TAG, "property_create_with_default_string: Failed to allocate memory for property default value");
+         esp_mcp_property_destroy(property);
+@@ -301,7 +301,7 @@ char *esp_mcp_property_to_json(const esp_mcp_property_t *property)
+ 
+ esp_mcp_property_list_t *esp_mcp_property_list_create(void)
+ {
+-    esp_mcp_property_list_t *list = (esp_mcp_property_list_t *)calloc(1, sizeof(esp_mcp_property_list_t));
++    esp_mcp_property_list_t *list = (esp_mcp_property_list_t *)esp_mcp_descriptor_alloc(sizeof(esp_mcp_property_list_t));
+     ESP_RETURN_ON_FALSE(list, NULL, TAG, "Failed to allocate memory for list");
+ 
+     SLIST_INIT(&list->properties);
+@@ -326,7 +326,7 @@ esp_err_t esp_mcp_property_list_add_property(esp_mcp_property_list_t *list, esp_
+         return ESP_ERR_INVALID_STATE;
+     }
+ 
+-    esp_mcp_property_item_t *info = (esp_mcp_property_item_t*)calloc(1, sizeof(esp_mcp_property_item_t));
++    esp_mcp_property_item_t *info = (esp_mcp_property_item_t*)esp_mcp_descriptor_alloc(sizeof(esp_mcp_property_item_t));
+     if (!info) {
+         xSemaphoreGive(list->mutex);
+         ESP_LOGE(TAG, "Failed to allocate memory for info");
+diff --git a/src/esp_mcp_tool.c b/src/esp_mcp_tool.c
+index f2cd6aa..688f5b4 100644
+--- a/src/esp_mcp_tool.c
++++ b/src/esp_mcp_tool.c
+@@ -291,17 +291,17 @@ static esp_mcp_tool_t *esp_mcp_tool_create_base(const char *name, const char *de
+     ESP_RETURN_ON_FALSE(name, NULL, TAG, "Invalid name");
+     ESP_RETURN_ON_FALSE(description, NULL, TAG, "Invalid description");
+ 
+-    esp_mcp_tool_t *tool = (esp_mcp_tool_t *)calloc(1, sizeof(esp_mcp_tool_t));
++    esp_mcp_tool_t *tool = (esp_mcp_tool_t *)esp_mcp_descriptor_alloc(sizeof(esp_mcp_tool_t));
+     ESP_RETURN_ON_FALSE(tool, NULL, TAG, "Failed to allocate memory for tool");
+ 
+-    tool->name = strdup(name);
++    tool->name = esp_mcp_descriptor_copy(name);
+     if (!tool->name) {
+         ESP_LOGE(TAG, "esp_mcp_tool_create: Failed to allocate memory for tool name");
+         free(tool);
+         return NULL;
+     }
+ 
+-    tool->description = strdup(description);
++    tool->description = esp_mcp_descriptor_copy(description);
+     if (!tool->description) {
+         ESP_LOGE(TAG, "esp_mcp_tool_create: Failed to allocate memory for tool description");
+         free(tool->name);
+@@ -383,7 +383,7 @@ static esp_err_t esp_mcp_tool_set_dup_str(char **dst, const char *src)
+     if (!src) {
+         return ESP_OK;
+     }
+-    *dst = strdup(src);
++    *dst = esp_mcp_descriptor_copy(src);
+     return *dst ? ESP_OK : ESP_ERR_NO_MEM;
+ }
+ 
+@@ -690,7 +690,7 @@ esp_err_t esp_mcp_tool_destroy(esp_mcp_tool_t *tool)
+ 
+ esp_mcp_tool_list_t *esp_mcp_tool_list_create(void)
+ {
+-    esp_mcp_tool_list_t *list = (esp_mcp_tool_list_t *)calloc(1, sizeof(esp_mcp_tool_list_t));
++    esp_mcp_tool_list_t *list = (esp_mcp_tool_list_t *)esp_mcp_descriptor_alloc(sizeof(esp_mcp_tool_list_t));
+     ESP_RETURN_ON_FALSE(list, NULL, TAG, "Failed to allocate memory for tool list");
+ 
+     SLIST_INIT(&list->tools);
+@@ -715,7 +715,7 @@ esp_err_t esp_mcp_tool_list_add_tool(esp_mcp_tool_list_t *list, esp_mcp_tool_t *
+         return ESP_ERR_INVALID_STATE;
+     }
+ 
+-    esp_mcp_tool_item_t *info = (esp_mcp_tool_item_t *)calloc(1, sizeof(esp_mcp_tool_item_t));
++    esp_mcp_tool_item_t *info = (esp_mcp_tool_item_t *)esp_mcp_descriptor_alloc(sizeof(esp_mcp_tool_item_t));
+     if (!info) {
+         xSemaphoreGive(list->mutex);
+         ESP_LOGE(TAG, "Failed to allocate memory for info");
+diff --git a/src/priv_include/esp_mcp_item.h b/src/priv_include/esp_mcp_item.h
+index 8a95588..86790fe 100644
+--- a/src/priv_include/esp_mcp_item.h
++++ b/src/priv_include/esp_mcp_item.h
+@@ -7,6 +7,12 @@
+ #pragma once
+ 
+ #include <esp_err.h>
++#include <stdlib.h>
++#include <string.h>
++#ifdef ESP_PLATFORM
++#include "sdkconfig.h"
++#include "esp_heap_caps.h"
++#endif
+ #include <sys/queue.h>
+ #include <freertos/FreeRTOS.h>
+ #include <freertos/semphr.h>
+@@ -19,6 +25,25 @@ extern "C" {
+ #include "esp_mcp_property.h"
+ #include "esp_mcp_tool.h"
+ 
++/* Keep long-lived descriptors off the internal heap. These objects are
++ * only read in task context. Keep compatibility with normal free(). */
++static inline void *esp_mcp_descriptor_alloc(size_t size)
++{
++#if defined(ESP_PLATFORM) && CONFIG_SPIRAM
++    return heap_caps_calloc_prefer(1, size, 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT, MALLOC_CAP_DEFAULT);
++#else
++    return calloc(1, size);
++#endif
++}
++
++static inline char *esp_mcp_descriptor_copy(const char *value)
++{
++    size_t size = strlen(value) + 1;
++    char *copy = (char *)esp_mcp_descriptor_alloc(size);
++    if (copy) memcpy(copy, value, size);
++    return copy;
++}
++
+ /**
+  * @brief MCP response parse result structure
+  */

@@ -1,0 +1,91 @@
+{
+  "calibration": null,
+  "content_id": "0xa6ef5de4",
+  "decision_quality": "conservative_uncalibrated",
+  "fonts": [
+    {
+      "asset_id": "0xce6c7b60",
+      "charset": "12?AV",
+      "encoded_bytes": 1728,
+      "glyph_count": 5,
+      "link": "embedded",
+      "size_px": 24,
+      "source": "mosaico_body_24.ttf"
+    },
+    {
+      "asset_id": "0x930be944",
+      "charset": "%1?",
+      "encoded_bytes": 2112,
+      "glyph_count": 3,
+      "link": "embedded",
+      "size_px": 24,
+      "source": "mosaico_unitNumber_24.ttf"
+    },
+    {
+      "asset_id": "0xdedc905c",
+      "charset": "-?",
+      "encoded_bytes": 18624,
+      "glyph_count": 2,
+      "link": "embedded",
+      "size_px": 64,
+      "source": "mosaico_dataValue_64.ttf"
+    }
+  ],
+  "gspc_version": "0.5.0",
+  "image_usage": {
+    "draw_reference_static_decode_bytes": 0,
+    "draw_referenced_images": 0,
+    "initial_visible_images": 0,
+    "initial_visible_static_decode_bytes_estimate": 0,
+    "largest_registered_static_decode_bytes": 0,
+    "largest_static_decode_bytes": 0,
+    "registered_images": 0,
+    "registered_static_decode_bytes": 0,
+    "runtime_peak_bytes": null
+  },
+  "profile": {
+    "animation_frame_budget_bytes": 2097152,
+    "animation_max_players": 4,
+    "id": "0x6942ba48",
+    "image_auto_allow_lossy": true,
+    "image_auto_min_pixels": 0,
+    "image_auto_min_savings_percent": 0,
+    "image_cache_budget_bytes": 0,
+    "image_cache_enabled": true,
+    "image_codec": "default",
+    "name": "host_rgb565",
+    "pixel_format": "rgb565"
+  },
+  "requirements": {
+    "asset_anims": 0,
+    "component_instances": 0,
+    "dynamic_image_slots": 0,
+    "glyph_run_slots": 3,
+    "instance_states_per_slot": 0,
+    "list_count": 0,
+    "list_max_slots": 0,
+    "list_text_slots": 0,
+    "scene_count": 1,
+    "stack_view_max_depth": 0,
+    "text_slots": 1
+  },
+  "resource_budget": {
+    "font_blob_bytes": 22464,
+    "image_cache_budget_bytes": 0,
+    "image_payload_bytes": 0,
+    "initial_static_set_exceeds_cache_budget": null,
+    "notes": [
+      "Resource blobs include their own headers but exclude scene GSB, bundle tables/alignment and firmware code; shared blobs must not be summed across scenes.",
+      "Initial static decode bytes are an estimate, not measured resident or peak RAM. Exceeding the cache budget can cause eviction, not necessarily allocation failure.",
+      "Different variants may be required for size, format or animation policy. Review authored uses before removing them or moving work to runtime."
+    ],
+    "resource_blob_bytes": 22464,
+    "scope": "scene_reachable_resources",
+    "source_variants": []
+  },
+  "resources": [],
+  "scene": "fixture",
+  "schema_version": 2,
+  "source": "fixture.json",
+  "target": null
+}

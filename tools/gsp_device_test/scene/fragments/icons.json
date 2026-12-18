@@ -1,0 +1,70 @@
+{
+ "fragment": "icons",
+ "note": "Icon-font glyphs in several colours over a flat band.",
+ "objects": [
+  {
+   "type": "rect",
+   "x": 0,
+   "y": 288,
+   "w": 480,
+   "h": 60,
+   "bg_color": "#525152"
+  },
+  {
+   "type": "label",
+   "x": 12,
+   "y": 297,
+   "icon": "mosaico_icon_wifi_26",
+   "fg_color": "#FFFFFF"
+  },
+  {
+   "type": "label",
+   "x": 70,
+   "y": 297,
+   "icon": "mosaico_icon_bot_26",
+   "fg_color": "#FFA231"
+  },
+  {
+   "type": "label",
+   "x": 128,
+   "y": 297,
+   "icon": "mosaico_icon_battery_32",
+   "fg_color": "#42F3F7"
+  },
+  {
+   "type": "label",
+   "x": 186,
+   "y": 297,
+   "icon": "mosaico_icon_volume_28",
+   "fg_color": "#FFFF00"
+  },
+  {
+   "type": "label",
+   "x": 244,
+   "y": 297,
+   "icon": "mosaico_icon_sun_28",
+   "fg_color": "#A5B2FF"
+  },
+  {
+   "type": "label",
+   "x": 302,
+   "y": 297,
+   "icon": "mosaico_icon_bell_34",
+   "fg_color": "#FF51A5"
+  },
+  {
+   "type": "label",
+   "x": 360,
+   "y": 297,
+   "icon": "mosaico_icon_settings_34",
+   "fg_color": "#000000"
+  },
+  {
+   "type": "label",
+   "x": 418,
+   "y": 297,
+   "icon": "mosaico_icon_check_22",
+   "fg_color": "#63CB63"
+  }
+ ]
+}

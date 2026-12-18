@@ -1,0 +1,11 @@
+build/
+build-*/
+managed_components/
+sdkconfig
+sdkconfig.old
+.cache/
+.codex-runs/
+Environment
+__pycache__/
+*.py[cod]
+.DS_Store

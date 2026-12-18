@@ -1,0 +1,64 @@
+# ESP-Mosaico host environment inventory
+#
+# Copy this file to `Environment`, fill in the values for this host, and keep
+# that copy local. This is static data for developers and agents to read. It
+# is not a shell script: never source it and never store secrets in it.
+
+schema_version: 1
+
+host:
+  os: macos                    # linux | macos | windows
+  os_version: null
+  architecture: arm64         # x86_64 | arm64
+  execution_environment: native
+  shell: zsh
+  path_style: posix
+
+# The framework is pinned to this reviewed ESP-IDF checkout. Record the
+# actual values after inspecting the host; do not guess or auto-install.
+esp_idf:
+  project_version_requirement: ">=6.2"
+  path: /absolute/path/to/esp-idf
+  version: null
+  git_revision: 188e3e55bb20505b5fa9dc49ee390bf42c58b4ee  # the framework's pinned ESP-IDF
+  tools_path: null
+  export_script: /absolute/path/to/esp-idf/export.sh
+  python_env_path: null
+  python_executable: null
+  python_version: null
+
+hardware:
+  board: esp-mosaico
+  idf_target: esp32s31
+  preview_target: true
+  bsp_path: third_party/esp-mosaico
+
+build:
+  default_project: .
+  default_profile: application
+  generator: ninja
+  jobs: null
+  ccache_enabled: null
+
+tools:
+  git: null
+  cmake: null
+  ninja: null
+  ccache: null
+
+# Routine device access is owned by ESP-Iris Developer Gateway. Device ID
+# and Boot ID are live evidence and must never be cached here. Do not add a
+# raw serial port while the Gateway owns the USB session.
+device_access:
+  mode: esp-iris-gateway
+  iris_cli_path: third_party/esp-mosaico-utils/ESP-Iris/components/esp_iris/tools/esp_iris.py
+  gateway_endpoint: null
+  workbench_url: null
+  usb_permission_ready: null
+
+network:
+  offline: false
+  git_mirror: null
+  pip_index_url: null
+
+notes: []

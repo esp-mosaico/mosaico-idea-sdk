@@ -1,0 +1,4 @@
+interface:
+  display_name: "Mosaico Product Development"
+  short_description: "Build and validate products with Mosaico IDEA SDK"
+  default_prompt: "Use $mosaico-product-development to build this product with Mosaico IDEA SDK."

@@ -1,0 +1,6 @@
+# Host gates, including proxy regeneration tests that must not skip in CI.
+numpy==2.3.5
+Pillow==12.2.0
+fonttools==4.66.0
+# Archive signatures and binary hashes are checked again by check_gsp_tools.py.
+esp-gsp-tools==0.1.1

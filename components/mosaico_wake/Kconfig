@@ -1,0 +1,287 @@
+menu "Mosaico single-microphone audio front end"
+
+config MOSAICO_WAKE_WORD_ENABLE
+    bool "Enable single-microphone MR AFE and local wake word"
+    default y
+    depends on MOSAICO_XIAOZHI_ENABLE
+    help
+        Feed the single-ES8311 "MR" stream (one microphone plus a DAC loopback
+        AEC reference) through ESP-SR AFE. The production voice-communication
+        profile enables AEC, VAD, and WakeNet; noise suppression, speech
+        enhancement, and AGC stay disabled before mono PCM is sent to XiaoZhi.
+
+config MOSAICO_WAKE_WORD_KEYWORD
+    string "WakeNet model keyword"
+    default "nihaoxiaozhi"
+    depends on MOSAICO_WAKE_WORD_ENABLE
+    help
+        Substring used to select one model from the ESP-SR model partition.
+
+config MOSAICO_WAKE_WORD_LABEL
+    string "Wake word shown in diagnostics"
+    default "你好小智"
+    depends on MOSAICO_WAKE_WORD_ENABLE
+
+config MOSAICO_AFE_HIGH_PERF
+    bool "Use high-performance AFE"
+    default y
+    depends on MOSAICO_WAKE_WORD_ENABLE
+    help
+        Select the high-performance AFE container and WakeNet/VAD execution
+        path. The S31 production profile still uses bounded-cost VoIP AEC and
+        disables speech enhancement, NS, and AGC. The AFE workspace remains
+        biased toward PSRAM.
+
+config MOSAICO_AFE_FETCH_TASK_STACK_SIZE
+    int "AFE fetch task stack size (bytes)"
+    range 3072 8192
+    default 4096
+    depends on MOSAICO_WAKE_WORD_ENABLE
+
+config MOSAICO_AFE_FETCH_TASK_PRIORITY
+    int "AFE fetch task priority"
+    range 2 8
+    default 4
+    depends on MOSAICO_WAKE_WORD_ENABLE
+
+config MOSAICO_AFE_FETCH_TASK_CORE
+    int "AFE fetch task core"
+    range 0 1
+    default 1
+    depends on MOSAICO_WAKE_WORD_ENABLE
+    help
+        ESP-SR on S31 has no separate AFE processing task: feed runs AEC
+        inline on the capture task, and this fetch task runs VAD/WakeNet
+        inline before delivering post-AFE mono. Keep fetch on Core 1 so it
+        does not share a core with microphone capture on Core 0.
+
+config MOSAICO_WAKE_SPEECH_BARGE_ENABLE
+    bool "Experimental arbitrary-speech barge-in during voice replies"
+    default n
+    depends on MOSAICO_WAKE_WORD_ENABLE
+    help
+        If enabled, keep the AFE voice-communication echo canceller active
+        while XiaoZhi is speaking and qualify sustained post-AEC near-end
+        speech. During a REALTIME lease this gate provides admission and echo
+        safety only: a qualified BEGIN opens bounded, clamped PCM on the
+        existing lease, and its local endpoint plus post-roll closes that
+        admission. Server VAD still owns the turn boundary; no listen restart
+        or hard-deadline reset occurs.
+
+        This detector is not release-qualified. Reference-enclosure tests found
+        overlapping post-AEC energy and correlation for pure playback and real
+        double-talk, so no safe arbitrary-speech threshold is known. Production
+        profiles should leave it disabled and use the WakeNet phrase or key to
+        interrupt TTS; quiet-qualified realtime follow-up remains available
+        after the reply ends. Enable only with finished-enclosure evidence over
+        the supported speaker-volume and microphone-distance range.
+
+config MOSAICO_WAKE_BARGE_WARMUP_MS
+    int "Reply echo calibration time (ms)"
+    range 256 1000
+    default 512
+    depends on MOSAICO_WAKE_SPEECH_BARGE_ENABLE
+    help
+        Fail-closed interval at the beginning of each spoken reply. The gate
+        uses it to measure the reply-specific residual echo before accepting
+        arbitrary near-end speech.
+
+config MOSAICO_WAKE_BARGE_MIN_SPEECH_MS
+    int "Minimum barge-in speech duration (ms)"
+    range 160 600
+    default 256
+    depends on MOSAICO_WAKE_SPEECH_BARGE_ENABLE
+    help
+        Required eligible post-AEC VAD speech above the calibrated residual
+        echo threshold. A bounded gap may split this evidence without
+        contributing to it.
+
+config MOSAICO_WAKE_BARGE_MAX_GAP_MS
+    int "Maximum continuous gap inside barge-in speech (ms)"
+    range 32 160
+    default 96
+    depends on MOSAICO_WAKE_SPEECH_BARGE_ENABLE
+    help
+        Preserve a near-end candidate across short VAD or residual-threshold
+        gaps while still requiring the full configured amount of eligible
+        speech. The total candidate window is bounded to the speech duration
+        plus twice this gap, so sparse echo pulses cannot accumulate forever.
+
+config MOSAICO_WAKE_BARGE_ABS_LEVEL
+    int "Minimum post-AEC mean absolute level"
+    range 64 4096
+    default 128
+    depends on MOSAICO_WAKE_SPEECH_BARGE_ENABLE
+    help
+        Absolute PCM floor used together with the per-reply residual estimate.
+        Raising it reduces ambient false triggers but also reduces far-field
+        sensitivity.
+
+config MOSAICO_WAKE_BARGE_ECHO_MARGIN
+    int "Residual echo rejection margin"
+    range 1 12
+    default 1
+    depends on MOSAICO_WAKE_SPEECH_BARGE_ENABLE
+    help
+        When the aligned raw playback reference is fresh, near-end post-AEC
+        energy must exceed the calibrated residual echo plus (value - 1)
+        fixed absolute-level headroom steps before speech can accumulate.
+        The default 1 therefore uses the projected residual with no fixed
+        headroom step while retaining the independent absolute floor. Stale
+        reference-tail frames are rejected independently.
+
+config MOSAICO_WAKE_BARGE_CORRELATION_TELEMETRY
+    bool "Enable experimental synchronous echo correlation telemetry"
+    default n
+    depends on MOSAICO_WAKE_SPEECH_BARGE_ENABLE
+    help
+        Run the diagnostic normalized-correlation sweep on every 32 ms AFE
+        input frame. Keep this disabled in production: enclosure measurements
+        showed no separation between pure playback and real double-talk, while
+        the synchronous sweep consumed a material fraction of the capture
+        deadline. The standalone DSP tests remain available when disabled.
+
+config MOSAICO_WAKE_ENDPOINT_GUARD_MS
+    int "Wake-tail guard time (ms)"
+    range 100 800
+    default 320
+    depends on MOSAICO_WAKE_WORD_ENABLE
+
+config MOSAICO_WAKE_ENDPOINT_MIN_SPEECH_MS
+    int "Minimum speech duration (ms)"
+    range 64 500
+    default 128
+    depends on MOSAICO_WAKE_WORD_ENABLE
+
+config MOSAICO_WAKE_ENDPOINT_SILENCE_MS
+    int "Silence required to finish a turn (ms)"
+    range 300 2000
+    default 800
+    depends on MOSAICO_WAKE_WORD_ENABLE
+
+config MOSAICO_WAKE_ENDPOINT_NO_SPEECH_MS
+    int "No-speech timeout after wake (ms)"
+    range 1000 8000
+    default 3000
+    depends on MOSAICO_WAKE_WORD_ENABLE
+
+config MOSAICO_WAKE_ENDPOINT_MAX_TURN_MS
+    int "Maximum hands-free turn duration (ms)"
+    range 3000 60000
+    default 30000
+    depends on MOSAICO_WAKE_WORD_ENABLE
+    help
+        Keep the initial capture open for compound spoken commands. At this
+        hard boundary realtime capture hands off to the cloud receipt window;
+        it must not expire while a normal long utterance is still in progress.
+        Confirmed silence and the separate no-speech timeout still end early.
+
+config MOSAICO_WAKE_PASSIVE_FOLLOWUP_ENABLE
+    bool "Enable passive spoken follow-up"
+    default n
+    depends on MOSAICO_WAKE_WORD_ENABLE
+    help
+        Allow sustained near-end speech to open another cloud turn after a
+        wake-initiated response has fully drained. Keep this disabled unless
+        the product has validated its acoustic echo and false-trigger policy.
+        The same local quiet-then-speech gate qualifies both MANUAL fallback
+        and server REALTIME follow-up. In REALTIME mode the voice core keeps
+        sending fixed-cadence zero media after the response drain; captured
+        PCM is admitted only after this gate claims the exact follow-up token.
+
+config MOSAICO_WAKE_FOLLOWUP_TIMEOUT_MS
+    int "Spoken follow-up wait timeout (ms)"
+    range 3000 20000
+    default 10000
+    depends on MOSAICO_WAKE_WORD_ENABLE
+    help
+        After a wake-initiated response has fully drained, wait this long for
+        sustained near-end speech before ending the hands-free conversation.
+
+config MOSAICO_WAKE_FOLLOWUP_QUIET_MS
+    int "Quiet qualification before spoken follow-up (ms)"
+    range 160 1000
+    default 512
+    depends on MOSAICO_WAKE_WORD_ENABLE
+    help
+        Require this much continuous low post-AFE energy after response
+        playback before speech may open a follow-up turn. This remains usable
+        when WebRTC VAD is latched in speech and prevents residual response
+        audio from immediately sustaining a conversation. Products may tune
+        this value within the supported range after validating their acoustics.
+
+config MOSAICO_WAKE_FOLLOWUP_QUIET_MAX_LEVEL
+    int "Maximum post-AFE level accepted as follow-up quiet"
+    range 32 1024
+    default 48
+    depends on MOSAICO_WAKE_WORD_ENABLE
+    help
+        Mean-absolute post-AFE PCM ceiling for the uninterrupted quiet
+        calibration interval. Frames above this level restart calibration,
+        regardless of the VAD label.
+
+config MOSAICO_WAKE_FOLLOWUP_ABS_LEVEL
+    int "Minimum post-AFE level for spoken follow-up"
+    range 64 4096
+    default 64
+    depends on MOSAICO_WAKE_WORD_ENABLE
+    help
+        Absolute PCM floor applied together with the adaptive quiet threshold.
+        This must remain greater than the quiet ceiling; an invalid pair fails
+        the follow-up arm closed.
+
+config MOSAICO_WAKE_FOLLOWUP_MIN_SPEECH_MS
+    int "Minimum spoken follow-up duration (ms)"
+    range 128 1000
+    default 960
+    depends on MOSAICO_WAKE_WORD_ENABLE
+    help
+        Require this much VAD speech after quiet qualification. A bounded gap
+        may split the evidence without contributing to its duration. This
+        threshold is independent of the first-turn endpoint policy.
+
+config MOSAICO_WAKE_FOLLOWUP_MIN_ENERGETIC_MS
+    int "Minimum energetic follow-up speech (ms)"
+    range 128 1000
+    default 480
+    depends on MOSAICO_WAKE_WORD_ENABLE
+    help
+        Require this much VAD speech above the adaptive post-AFE energy
+        threshold. It is an absolute quota rather than a percentage of the
+        speech duration, so tuning VAD continuity cannot silently weaken the
+        near-end energy evidence. Invalid quota combinations fail closed.
+
+config MOSAICO_WAKE_FOLLOWUP_MAX_GAP_MS
+    int "Maximum continuous gap inside follow-up speech (ms)"
+    range 32 320
+    default 160
+    depends on MOSAICO_WAKE_WORD_ENABLE
+    help
+        Preserve a follow-up candidate across short punctuation, breathing,
+        or VAD dropout while still requiring the full configured speech
+        duration. The total candidate window is bounded to the speech duration
+        plus twice this gap, so sparse noise cannot accumulate indefinitely.
+
+config MOSAICO_WAKE_FOLLOWUP_TUNING_TELEMETRY
+    bool "Run follow-up threshold shadow gates"
+    default n
+    depends on MOSAICO_WAKE_WORD_ENABLE
+    help
+        Development-only threshold calibration. Ten non-publishing shadow
+        gates consume each post-AFE frame and report which alternative timing
+        would have opened a follow-up turn. Keep this disabled in production:
+        the shadows reserve about 2.3 KiB of internal SRAM and add work to the
+        realtime fetch path without changing the active gate decision.
+
+config MOSAICO_WAKE_CONTINUOUS_SESSION_MAX_SECONDS
+    int "Maximum continuous conversation duration (seconds)"
+    range 60 600
+    default 180
+    depends on MOSAICO_WAKE_WORD_ENABLE
+    help
+        Hard upper bound used by the voice owner for a wake-initiated
+        continuous conversation. The owner applies the bound between turns so
+        an in-progress response is never truncated. Same-lease speech BEGIN
+        admission does not restart or extend this deadline.
+
+endmenu

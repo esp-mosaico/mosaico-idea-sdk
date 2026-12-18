@@ -1,0 +1,7 @@
+version: "5.2.0"
+description: Mosaico framework fonts (the glyph store and the conversation font's GSP catalog)
+dependencies:
+  # The conversation font is a GSP font catalog mapped from the `font`
+  # partition (decision O13, src/mosaico_gsp_conversation_font.c).
+  espressif/esp-gsp:
+    version: "==1.6.0"

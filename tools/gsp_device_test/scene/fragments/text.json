@@ -1,0 +1,174 @@
+{
+ "fragment": "text",
+ "note": "Static text in six colour pairs: glyph coverage and the glyph kernel.",
+ "objects": [
+  {
+   "type": "rect",
+   "x": 0,
+   "y": 124,
+   "w": 160,
+   "h": 80,
+   "bg_color": "#000000"
+  },
+  {
+   "type": "label",
+   "x": 8,
+   "y": 132,
+   "w": "content",
+   "font": "mosaico_body_24",
+   "fg_color": "#FFFFFF",
+   "text_align": "left",
+   "text": "Mosaico 12:30"
+  },
+  {
+   "type": "label",
+   "x": 8,
+   "y": 168,
+   "w": "content",
+   "font": "mosaico_emphasis_20",
+   "fg_color": "#FFFFFF",
+   "text_align": "left",
+   "text": "设置 网络 连接"
+  },
+  {
+   "type": "rect",
+   "x": 160,
+   "y": 124,
+   "w": 160,
+   "h": 80,
+   "bg_color": "#FFFFFF"
+  },
+  {
+   "type": "label",
+   "x": 168,
+   "y": 132,
+   "w": "content",
+   "font": "mosaico_body_24",
+   "fg_color": "#000000",
+   "text_align": "left",
+   "text": "Mosaico 12:30"
+  },
+  {
+   "type": "label",
+   "x": 168,
+   "y": 168,
+   "w": "content",
+   "font": "mosaico_emphasis_20",
+   "fg_color": "#000000",
+   "text_align": "left",
+   "text": "设置 网络 连接"
+  },
+  {
+   "type": "rect",
+   "x": 320,
+   "y": 124,
+   "w": 160,
+   "h": 80,
+   "bg_color": "#101852"
+  },
+  {
+   "type": "label",
+   "x": 328,
+   "y": 132,
+   "w": "content",
+   "font": "mosaico_body_24",
+   "fg_color": "#FFA231",
+   "text_align": "left",
+   "text": "Mosaico 12:30"
+  },
+  {
+   "type": "label",
+   "x": 328,
+   "y": 168,
+   "w": "content",
+   "font": "mosaico_emphasis_20",
+   "fg_color": "#FFA231",
+   "text_align": "left",
+   "text": "设置 网络 连接"
+  },
+  {
+   "type": "rect",
+   "x": 0,
+   "y": 204,
+   "w": 160,
+   "h": 80,
+   "bg_color": "#313031"
+  },
+  {
+   "type": "label",
+   "x": 8,
+   "y": 212,
+   "w": "content",
+   "font": "mosaico_body_24",
+   "fg_color": "#42F3F7",
+   "text_align": "left",
+   "text": "Mosaico 12:30"
+  },
+  {
+   "type": "label",
+   "x": 8,
+   "y": 248,
+   "w": "content",
+   "font": "mosaico_emphasis_20",
+   "fg_color": "#42F3F7",
+   "text_align": "left",
+   "text": "设置 网络 连接"
+  },
+  {
+   "type": "rect",
+   "x": 160,
+   "y": 204,
+   "w": 160,
+   "h": 80,
+   "bg_color": "#C61021"
+  },
+  {
+   "type": "label",
+   "x": 168,
+   "y": 212,
+   "w": "content",
+   "font": "mosaico_body_24",
+   "fg_color": "#FFFF00",
+   "text_align": "left",
+   "text": "Mosaico 12:30"
+  },
+  {
+   "type": "label",
+   "x": 168,
+   "y": 248,
+   "w": "content",
+   "font": "mosaico_emphasis_20",
+   "fg_color": "#FFFF00",
+   "text_align": "left",
+   "text": "设置 网络 连接"
+  },
+  {
+   "type": "rect",
+   "x": 320,
+   "y": 204,
+   "w": 160,
+   "h": 80,
+   "bg_color": "#6310A5"
+  },
+  {
+   "type": "label",
+   "x": 328,
+   "y": 212,
+   "w": "content",
+   "font": "mosaico_body_24",
+   "fg_color": "#52EB73",
+   "text_align": "left",
+   "text": "Mosaico 12:30"
+  },
+  {
+   "type": "label",
+   "x": 328,
+   "y": 248,
+   "w": "content",
+   "font": "mosaico_emphasis_20",
+   "fg_color": "#52EB73",
+   "text_align": "left",
+   "text": "设置 网络 连接"
+  }
+ ]
+}

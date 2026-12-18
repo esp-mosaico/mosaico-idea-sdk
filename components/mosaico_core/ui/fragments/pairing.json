@@ -1,0 +1,18 @@
+{
+ "fragment": "pairing",
+ "note": "A pairing code a web client asked for (mosaico_board_pairing_show()): a full-screen opaque layer above the app, the voice card and the panel, below the off overlay. The code is typed on the web page; Cancel ends it on the device. Static copy is one label per language.",
+ "objects": [
+  {"type": "layer", "name": "pairing", "x": 0, "y": 0, "w": 480, "h": 480, "bg_color": "#000000", "hidden": true, "bind": "pairing_visible", "bind_target": "visible", "block_scene_swipe": true},
+  {"type": "label", "name": "pairing_title_zh", "parent_name": "pairing", "x": 24, "y": 64, "w": 432, "font": "mosaico_title_36", "fg_color": {"theme": "accent"}, "text_align": "center", "text": "设备配对", "hidden": true},
+  {"type": "label", "name": "pairing_title_en", "parent_name": "pairing", "x": 24, "y": 64, "w": 432, "font": "mosaico_title_36", "fg_color": {"theme": "accent"}, "text_align": "center", "text": "Pair device", "hidden": true},
+  {"type": "label", "name": "pairing_hint_zh", "parent_name": "pairing", "x": 24, "y": 128, "w": 432, "font": "mosaico_conversation_24", "text_scope": "conversation", "fg_color": "#ADB6C6", "text_align": "center", "text": "在网页中输入下面的配对码", "hidden": true},
+  {"type": "label", "name": "pairing_hint_en", "parent_name": "pairing", "x": 24, "y": 128, "w": 432, "font": "mosaico_conversation_24", "text_scope": "conversation", "fg_color": "#ADB6C6", "text_align": "center", "text": "Enter this code on the web page", "hidden": true},
+  {"type": "label", "name": "pairing_code_head", "parent_name": "pairing", "x": 24, "y": 184, "w": 204, "font": "mosaico_dataValue_64", "fg_color": "#FFFFFF", "text_align": "right", "text": "---", "font_charset": "0123456789-", "bind": "pairing_code_head", "bind_target": "text"},
+  {"type": "label", "name": "pairing_code_tail", "parent_name": "pairing", "x": 252, "y": 184, "w": 204, "font": "mosaico_dataValue_64", "fg_color": "#FFFFFF", "text_align": "left", "text": "---", "font_charset": "0123456789-", "bind": "pairing_code_tail", "bind_target": "text"},
+  {"type": "label", "name": "pairing_expiry_zh", "parent_name": "pairing", "x": 24, "y": 284, "w": 432, "font": "mosaico_conversation_24", "text_scope": "conversation", "fg_color": "#ADB6C6", "text_align": "center", "text": "1 分钟内有效 · 仅限一次", "hidden": true},
+  {"type": "label", "name": "pairing_expiry_en", "parent_name": "pairing", "x": 24, "y": 284, "w": 432, "font": "mosaico_conversation_24", "text_scope": "conversation", "fg_color": "#ADB6C6", "text_align": "center", "text": "Valid once, for one minute", "hidden": true},
+  {"type": "rect", "name": "pairing_cancel", "parent_name": "pairing", "x": 12, "y": 388, "w": 456, "h": 60, "radius": 18, "bg_color": "#181818", "events": [{"event": "click", "action": "call", "callback": "pairing_cancel"}]},
+  {"type": "label", "name": "pairing_cancel_zh", "parent_name": "pairing", "x": 24, "y": 403, "w": 432, "font": "mosaico_conversation_24", "text_scope": "conversation", "fg_color": "#FFFFFF", "text_align": "center", "text": "取消", "hidden": true},
+  {"type": "label", "name": "pairing_cancel_en", "parent_name": "pairing", "x": 24, "y": 403, "w": 432, "font": "mosaico_conversation_24", "text_scope": "conversation", "fg_color": "#FFFFFF", "text_align": "center", "text": "Cancel", "hidden": true}
+ ]
+}

@@ -1,0 +1,60 @@
+{
+  "meta": {
+    "name": "ESP-Mosaico GSP system font contract",
+    "version": "4.0.0-gsp-system",
+    "coordinateSpace": "480x480"
+  },
+  "font": {
+    "rolesPx": {
+      "emphasis": {
+        "size": 20,
+        "line": 28,
+        "use": "system controls and setup emphasis"
+      },
+      "body": {
+        "size": 24,
+        "line": 29,
+        "symbol": "mosaico_body_24",
+        "use": "system body and conversation fallback"
+      },
+      "unitNumber": {
+        "size": 24,
+        "line": 29,
+        "tabular": true,
+        "subset": "0123456789.%+-:· ",
+        "use": "compact system units"
+      },
+      "title": {
+        "size": 36,
+        "line": 43,
+        "symbol": "mosaico_title_36",
+        "use": "system titles"
+      },
+      "dataValue": {
+        "size": 64,
+        "line": 77,
+        "tabular": true,
+        "subset": "0123456789.%+-:",
+        "use": "system adjustment values"
+      },
+      "hudValue": {
+        "size": 104,
+        "line": 125,
+        "symbol": "mosaico_hudValue_104",
+        "tabular": true,
+        "subset": "0123456789.%+-:",
+        "use": "system HUD values"
+      },
+      "wordmark": {
+        "size": 56,
+        "line": 68,
+        "symbol": "mosaico_wordmark_56",
+        "charset": "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+        "use": "system boot wordmark"
+      }
+    }
+  },
+  "assets": {
+    "glyphChars": "→ ← ↑ ↓ ✓ · % 位 占 模 待 等 忆 势 忽 略 进 了 助 态 状 转 盹 篝"
+  }
+}

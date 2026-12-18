@@ -1,0 +1,8 @@
+# Development-only performance overlay (docs/DEVELOPMENT.md): board telemetry
+# and the automatic gesture suite, which drags the page flow, the style edge
+# and the panel edge after boot and logs one AUTO_SWIPE line per case. Never
+# in a release image:
+#   -D MOSAICO_SDKCONFIG_OVERLAYS=sdkconfig.perf.defaults
+CONFIG_LOG_DEFAULT_LEVEL_INFO=y
+CONFIG_MOSAICO_BOARD_PERF_TELEMETRY=y
+CONFIG_MOSAICO_BOARD_DEV_AUTO_SWIPE_PERF_TEST=y

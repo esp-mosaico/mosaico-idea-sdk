@@ -1,0 +1,34 @@
+/** Generated from product.json. Do not edit. */
+#pragma once
+
+#include "mmap_generate_product_assets.h"
+#include "mosaico_product_asset_contract.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define MOSAICO_PRODUCT_ASSET_PARTITION_LABEL "product_assets"
+
+/* The generated checksum binds the application and asset image. Metadata is
+ * validated without scanning the complete payload at every boot. A release
+ * test can additionally enable full_check before mmap_assets_new(). */
+#define MOSAICO_PRODUCT_ASSETS_CONFIG_DEFAULT() \
+    { \
+        .partition_label = MOSAICO_PRODUCT_ASSET_PARTITION_LABEL, \
+        .max_files = MMAP_PRODUCT_ASSETS_FILES, \
+        .checksum = MMAP_PRODUCT_ASSETS_CHECKSUM, \
+        .flags = { \
+            .mmap_enable = 1, \
+            .app_bin_check = 1, \
+            .metadata_check = 1, \
+        }, \
+    }
+
+/* C++ products can use this function without relying on designated
+ * initializer support. The returned value is ready for mmap_assets_new(). */
+mmap_assets_config_t mosaico_product_assets_config_default(void);
+
+#ifdef __cplusplus
+}
+#endif

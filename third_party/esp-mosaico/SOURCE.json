@@ -1,0 +1,707 @@
+{
+  "canonical_revision": "92216013548b15d39ee760a7fe7cd3d86a55f2f3",
+  "canonical_tree": "04723fdcd430727daa64be6063831654b72a633d",
+  "files": {
+    "components/esp-mosaico-bsp/CMakeLists.txt": {
+      "mode": "100644",
+      "sha256": "f01dd84b1abea99da23cabba6182a3a3b7a6138b683ae3e4e358a129c5bf347e",
+      "size": 794
+    },
+    "components/esp-mosaico-bsp/Kconfig": {
+      "mode": "100644",
+      "sha256": "53547e46cb4dea9daa59376ceebe3794ff2a77d1c3db1ba704d7b0f65c29d03c",
+      "size": 2303
+    },
+    "components/esp-mosaico-bsp/LICENSE": {
+      "mode": "100644",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "size": 11358
+    },
+    "components/esp-mosaico-bsp/idf_component.yml": {
+      "mode": "100644",
+      "sha256": "043c8f87df0b7321f319dd96305ab8877fcf5627778a1e47c8e9d4ff9f38c9f6",
+      "size": 1247
+    },
+    "components/esp-mosaico-bsp/include/bsp/audio.h": {
+      "mode": "100644",
+      "sha256": "3a55dbf222c06805dedd4f381e9f6dca6abc1a9d8cf3fdf3372ad2d5e32ad978",
+      "size": 596
+    },
+    "components/esp-mosaico-bsp/include/bsp/battery.h": {
+      "mode": "100644",
+      "sha256": "0fa2d535366c2758f33a88fb26e487620417407376e5a6896f9c75121183c449",
+      "size": 1165
+    },
+    "components/esp-mosaico-bsp/include/bsp/button.h": {
+      "mode": "100644",
+      "sha256": "23dc16d1960bdc3c6c4c3a78c2cd7048f58412a96d58788c2b42eadd6b3ef8ae",
+      "size": 440
+    },
+    "components/esp-mosaico-bsp/include/bsp/display.h": {
+      "mode": "100644",
+      "sha256": "2cced15abe0db746183b5ef8ca0d8349b3e77003c9c31444497fd6ad825e72c1",
+      "size": 6218
+    },
+    "components/esp-mosaico-bsp/include/bsp/esp_mosaico.h": {
+      "mode": "100644",
+      "sha256": "b3081e759729290e2854cea6eece07014e4787616644de0d260e57f8006c72a1",
+      "size": 5932
+    },
+    "components/esp-mosaico-bsp/include/bsp/imu.h": {
+      "mode": "100644",
+      "sha256": "7c177f2472605d1bb68ef51bdef36cf5dde4ef981215aeba71ae04204f744fc6",
+      "size": 937
+    },
+    "components/esp-mosaico-bsp/include/bsp/led.h": {
+      "mode": "100644",
+      "sha256": "bbc92c40efdeb883f3d1430ac1d5997459e982ffd847f241e7cf84b6eda11813",
+      "size": 381
+    },
+    "components/esp-mosaico-bsp/include/bsp/magnetometer.h": {
+      "mode": "100644",
+      "sha256": "4b958abb45fc84d07f53d77ae3ff86538abb8af8ef1d2adea09ba9a8c32a81d7",
+      "size": 690
+    },
+    "components/esp-mosaico-bsp/include/bsp/mosaico_boot_handoff.h": {
+      "mode": "100644",
+      "sha256": "c3b250c79f5798de9467b408c95a9ac0c586a30c02b8da87568ec5c6a8703bea",
+      "size": 1027
+    },
+    "components/esp-mosaico-bsp/include/bsp/motor.h": {
+      "mode": "100644",
+      "sha256": "ac2bf9d7843d84dadfa8b3d4bd040e5c64390c709b9d22846f8d0c17eec86107",
+      "size": 378
+    },
+    "components/esp-mosaico-bsp/include/bsp/nand_flash.h": {
+      "mode": "100644",
+      "sha256": "f30db8af14cd0093870c7f3d52de74559f37eea7ee63deabbcbc9e22ee204e7c",
+      "size": 2698
+    },
+    "components/esp-mosaico-bsp/include/bsp/power.h": {
+      "mode": "100644",
+      "sha256": "48abfdcc0a84939b1da9ae1601108491541ee66c12b1d387e4d6d01165f2e23f",
+      "size": 2901
+    },
+    "components/esp-mosaico-bsp/include/bsp/subboard.h": {
+      "mode": "100644",
+      "sha256": "131acd0711766f2330edda548fdca131b13f2f966b7be1438a870eb8821ed57e",
+      "size": 3118
+    },
+    "components/esp-mosaico-bsp/onboard/audio.c": {
+      "mode": "100644",
+      "sha256": "19408d21bbc6a8752dbf7e901f745064892815767c8bd1b9acdd7430d424ee7c",
+      "size": 5006
+    },
+    "components/esp-mosaico-bsp/onboard/battery.c": {
+      "mode": "100644",
+      "sha256": "3de175efad2ac2856b19fdd0c13e8307b22aae50b78ea470b0286e6466779380",
+      "size": 5592
+    },
+    "components/esp-mosaico-bsp/onboard/display.c": {
+      "mode": "100644",
+      "sha256": "85fed07fb47c8ae38f1f457e448097fefd756b6abddff309ceadcdfef126af94",
+      "size": 25182
+    },
+    "components/esp-mosaico-bsp/onboard/esp_mosaico.c": {
+      "mode": "100644",
+      "sha256": "74606d746ee3fb66cd5b7611dca46d0afdae73acae51102d43b5ef1c3839c16f",
+      "size": 17427
+    },
+    "components/esp-mosaico-bsp/onboard/nand_flash.c": {
+      "mode": "100644",
+      "sha256": "e642dd78deb3344b2cdfdc9a87520d1e2c63d2b8d8eade576f8ec07562e91ae4",
+      "size": 10895
+    },
+    "components/esp-mosaico-bsp/onboard/sensors.c": {
+      "mode": "100644",
+      "sha256": "0860610ef29a310373caab06762daf0d24f50dbee12ffc5611e2822a2cc21030",
+      "size": 9986
+    },
+    "components/esp-mosaico-bsp/onboard/subboard.c": {
+      "mode": "100644",
+      "sha256": "3d9cbaf29b2864b188173ae83c7c3572dcd411adceb5ebd5cf4d22b2c3a55703",
+      "size": 8307
+    },
+    "components/espressif__dhara/CHANGELOG.md": {
+      "mode": "100644",
+      "sha256": "be4924b4b6a10aaec9c22a957992521666e6a9d36f6ddccf79e931b190b8b979",
+      "size": 1699
+    },
+    "components/espressif__dhara/CMakeLists.txt": {
+      "mode": "100644",
+      "sha256": "624fe813ed8e8325500e3a6855ed29de02f6678fca0ab56f390b055f9ce9bc2d",
+      "size": 89
+    },
+    "components/espressif__dhara/Kconfig": {
+      "mode": "100644",
+      "sha256": "12e7c84b0d5c6b538cab93acb400e103fe97ab061242499344e00944f64a9e90",
+      "size": 653
+    },
+    "components/espressif__dhara/LICENSE": {
+      "mode": "100644",
+      "sha256": "857b1e7c6a95b2de5be238ea94310444cc479054b62e7f39307d5d2a241ecba9",
+      "size": 784
+    },
+    "components/espressif__dhara/LOCAL_CHANGES.md": {
+      "mode": "100644",
+      "sha256": "0209baa6f376ef490e308410462e0ddb8d736f8558e7e011b853d6ebb20b56d5",
+      "size": 1895
+    },
+    "components/espressif__dhara/README.md": {
+      "mode": "100644",
+      "sha256": "3401b9167dbb094c8a8673443bb60e1a5e87973b8ae6cda3029e057c73f82a72",
+      "size": 614
+    },
+    "components/espressif__dhara/VENDORED_UPSTREAM.md": {
+      "mode": "100644",
+      "sha256": "eaf2659e456ba59d8f554a72d8c42afb04b876e53d1ff96a0228fb8b523c3290",
+      "size": 1103
+    },
+    "components/espressif__dhara/dhara/.gitignore": {
+      "mode": "100644",
+      "sha256": "1bfebb602770ce31c5abb25358030f8d0bf98306bd66abbb52b20c21446e51ed",
+      "size": 47
+    },
+    "components/espressif__dhara/dhara/LICENSE": {
+      "mode": "100644",
+      "sha256": "857b1e7c6a95b2de5be238ea94310444cc479054b62e7f39307d5d2a241ecba9",
+      "size": 784
+    },
+    "components/espressif__dhara/dhara/README": {
+      "mode": "100644",
+      "sha256": "7310b71bca59697984a81f1e3cb49de9564552ea40b323be9144a78d7d3dae6f",
+      "size": 4739
+    },
+    "components/espressif__dhara/dhara/dhara/bytes.h": {
+      "mode": "100644",
+      "sha256": "7f3ef05a2580bae6f54288c3ace3b15a5327033277e73de00b37f5f1ad565812",
+      "size": 1494
+    },
+    "components/espressif__dhara/dhara/dhara/error.c": {
+      "mode": "100644",
+      "sha256": "65cef1410ed9966836f3b4fc43460aa1c98d13831cc86fc2edc3b031dc0997d3",
+      "size": 1610
+    },
+    "components/espressif__dhara/dhara/dhara/error.h": {
+      "mode": "100644",
+      "sha256": "aa0a503d1c976ae2b6173806091dcbe32254f7b2973cebf1732c4b609f80e916",
+      "size": 1461
+    },
+    "components/espressif__dhara/dhara/dhara/journal.c": {
+      "mode": "100644",
+      "sha256": "40942a53185c9cd1a0ac58bf09fe769dafef8b4cdcfd6b93cf6b31b34bd0e61d",
+      "size": 26906
+    },
+    "components/espressif__dhara/dhara/dhara/journal.h": {
+      "mode": "100644",
+      "sha256": "752da2476c1be6cc99b820a783635e9870b949b8eb99c00cfa8f1268fbb8486f",
+      "size": 9694
+    },
+    "components/espressif__dhara/dhara/dhara/map.c": {
+      "mode": "100644",
+      "sha256": "9fc9be321ef0a3d1c945634287eaeb04dfbff379e3e09200bb11db419cf22b9e",
+      "size": 18661
+    },
+    "components/espressif__dhara/dhara/dhara/map.h": {
+      "mode": "100644",
+      "sha256": "8a43535b95582c9702555b7e46f13631845bc7cf31878355a99c44d753edd89b",
+      "size": 5357
+    },
+    "components/espressif__dhara/dhara/dhara/nand.h": {
+      "mode": "100644",
+      "sha256": "412659ebff2b0928f62573aba64dddb93c26dd99138a7999a1a83b221113622a",
+      "size": 3956
+    },
+    "components/espressif__dhara/idf_component.yml": {
+      "mode": "100644",
+      "sha256": "1953e9210d99c691d0f95bf9c99a7791c9dfff94b2069744223bd043066c0573",
+      "size": 345
+    },
+    "components/espressif__dhara/sbom_dhara.yml": {
+      "mode": "100644",
+      "sha256": "338e10c6dc48c8618284fb9c19cd7f9bd4e139ea040bc5bf2e98138a1c0dd7e5",
+      "size": 450
+    },
+    "components/espressif__spi_nand_flash/CHANGELOG.md": {
+      "mode": "100644",
+      "sha256": "6925cb897045f550ceb60a8ae4ad21a41a77ce5be5ae15aa55397cfec5ed8af6",
+      "size": 6701
+    },
+    "components/espressif__spi_nand_flash/CMakeLists.txt": {
+      "mode": "100644",
+      "sha256": "df5a242ed5119cd5a042bdcd5ad4b4508cb87d0c3519b5d4b66ed020a6934e85",
+      "size": 1528
+    },
+    "components/espressif__spi_nand_flash/Kconfig": {
+      "mode": "100644",
+      "sha256": "b7b966692cc24382c445ce7038af4558926e0ecd2017b7770de2a8e123148c72",
+      "size": 1584
+    },
+    "components/espressif__spi_nand_flash/LICENSE": {
+      "mode": "100644",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "size": 11358
+    },
+    "components/espressif__spi_nand_flash/LOCAL_CHANGES.md": {
+      "mode": "100644",
+      "sha256": "67a070dd6c5e1ad6ce9a55793919d7cde84e2349b2cf07fe9e02012af321063b",
+      "size": 4343
+    },
+    "components/espressif__spi_nand_flash/README.md": {
+      "mode": "100644",
+      "sha256": "4fc696a59cfa03a403ea143ddd327c4659e3df2226cfc693067bac22c1bde91e",
+      "size": 530
+    },
+    "components/espressif__spi_nand_flash/VERSIONING.md": {
+      "mode": "100644",
+      "sha256": "cb2ec9c9a39aadbbece038bf30dc36a92df3213c69d3ab0200a67df3b14aca70",
+      "size": 1003
+    },
+    "components/espressif__spi_nand_flash/idf_component.yml": {
+      "mode": "100644",
+      "sha256": "6fb8cd70a7f098adc6db5faa907de9a6a9bd284a84dfeefd4f4f6e7a67f72802",
+      "size": 633
+    },
+    "components/espressif__spi_nand_flash/include/esp_nand_blockdev.h": {
+      "mode": "100644",
+      "sha256": "e7d89dc3572889c1ba0beaa1825cae6a3ba01b0493c9ca7122d7a2e24b82becc",
+      "size": 10645
+    },
+    "components/espressif__spi_nand_flash/include/mosaico_nand_extension.h": {
+      "mode": "100644",
+      "sha256": "84382e9eea2660b2293c45db1034a4fd717715b3db0409e71e8865ef9ac42207",
+      "size": 979
+    },
+    "components/espressif__spi_nand_flash/include/nand_device_types.h": {
+      "mode": "100644",
+      "sha256": "5aee9ca8782bc5e8e9cfb96fb6f0793a24fddf6d067eae39ec3309480c36b033",
+      "size": 3091
+    },
+    "components/espressif__spi_nand_flash/include/nand_diag_api.h": {
+      "mode": "100644",
+      "sha256": "6f7063e991b83b29e0f5ac43e5bc3e970626728f4c14892dcc171aece66b7473",
+      "size": 1213
+    },
+    "components/espressif__spi_nand_flash/include/nand_linux_mmap_emul.h": {
+      "mode": "100644",
+      "sha256": "29c2527dfc2d05d1eaa899b274994e6b3c56d5c0a73f553b8155f9ffff4d4f18",
+      "size": 5144
+    },
+    "components/espressif__spi_nand_flash/include/nand_private/nand_impl_wrap.h": {
+      "mode": "100644",
+      "sha256": "7402a191a30d6a2859d34b13d99739d0f8a0c81fea1c5d9cd285d18fa69d727e",
+      "size": 1293
+    },
+    "components/espressif__spi_nand_flash/include/spi_nand_flash.h": {
+      "mode": "100644",
+      "sha256": "ec49bd7038328191487005e5cffb8645050aab8a39eee5c132496272574823bc",
+      "size": 10389
+    },
+    "components/espressif__spi_nand_flash/priv_include/nand.h": {
+      "mode": "100644",
+      "sha256": "ccc2fafc73ebd5d1e2fcf704bcf5354e9f3c7514031c23e416d1d61e15034435",
+      "size": 4639
+    },
+    "components/espressif__spi_nand_flash/priv_include/nand_flash_devices.h": {
+      "mode": "100644",
+      "sha256": "2b7a7eb5473234d8f2710edb625605ee762202f13b1c75e0547343c05d9780d4",
+      "size": 4570
+    },
+    "components/espressif__spi_nand_flash/priv_include/nand_impl.h": {
+      "mode": "100644",
+      "sha256": "381f47d3dbd63a6dd4a02a4d113c108da74551271bb91bfcf85c30d0070d0517",
+      "size": 2269
+    },
+    "components/espressif__spi_nand_flash/priv_include/spi_nand_oper.h": {
+      "mode": "100644",
+      "sha256": "b149e8b60d4362f6f87e6f3929bc7b0f0ce13b163827ea0d89fc53926e0ba626",
+      "size": 2609
+    },
+    "components/espressif__spi_nand_flash/priv_include/spi_nand_transfer.h": {
+      "mode": "100644",
+      "sha256": "c9b9aed697a5b7311abdb29cece4cde046d091c8f578fc774dc9201e6eaa9ffc",
+      "size": 943
+    },
+    "components/espressif__spi_nand_flash/src/devices/nand_alliance.c": {
+      "mode": "100644",
+      "sha256": "97e9319ce65be8e0f71a89605d1bbd9bc964276970ad8ed3813355b5b13dee8f",
+      "size": 1839
+    },
+    "components/espressif__spi_nand_flash/src/devices/nand_fm.c": {
+      "mode": "100644",
+      "sha256": "9decc5fef14e7f4d5c4e675c6d6809c3fec242357171d94dedb168409f94f4b9",
+      "size": 1339
+    },
+    "components/espressif__spi_nand_flash/src/devices/nand_gigadevice.c": {
+      "mode": "100644",
+      "sha256": "f1b1fb66dca4d9cfb4a9aeda1d9b2c5439d4fef5dcbc2a4ced72f9f4cf98476f",
+      "size": 3267
+    },
+    "components/espressif__spi_nand_flash/src/devices/nand_macronix.c": {
+      "mode": "100644",
+      "sha256": "b069afb9d82f896e8ab9f70b3901e9824dc5478d3e3a277d8970d7db78086e76",
+      "size": 1632
+    },
+    "components/espressif__spi_nand_flash/src/devices/nand_micron.c": {
+      "mode": "100644",
+      "sha256": "6b92720eb575e326d66b89b76eee410eafecd40cc13b4cdb7999dc4666e9e0fb",
+      "size": 2085
+    },
+    "components/espressif__spi_nand_flash/src/devices/nand_winbond.c": {
+      "mode": "100644",
+      "sha256": "55bfde123512209c4a23509e91c71dfb93fa9a0120b6fdb6e922710d6122cc15",
+      "size": 1611
+    },
+    "components/espressif__spi_nand_flash/src/devices/nand_xtx.c": {
+      "mode": "100644",
+      "sha256": "8fa89111e297fa0a4e533038cd36c5588954157b21f96ad2c268dd5ae564c8fa",
+      "size": 1285
+    },
+    "components/espressif__spi_nand_flash/src/devices/nand_zbit.c": {
+      "mode": "100644",
+      "sha256": "302cd4090b16c6ab6a6d44bb54df09468ddf84446066229c58b4ced0d9081f6f",
+      "size": 1581
+    },
+    "components/espressif__spi_nand_flash/src/devices/nand_zetta.c": {
+      "mode": "100644",
+      "sha256": "dfeec15b5a54e552c98eca7c63cebdabba804893e5b262f7f1a1f87d5a702139",
+      "size": 1164
+    },
+    "components/espressif__spi_nand_flash/src/dhara_glue.c": {
+      "mode": "100644",
+      "sha256": "69503735468dcbe695bd8bc5cd3657b47665afcd951511d7efbbcd9e5651c456",
+      "size": 13530
+    },
+    "components/espressif__spi_nand_flash/src/nand.c": {
+      "mode": "100644",
+      "sha256": "c6f83d989c5c1bcb481e65dd49877673f764a2dfaf5a635574cf618ff6082d3a",
+      "size": 7722
+    },
+    "components/espressif__spi_nand_flash/src/nand_diag_api.c": {
+      "mode": "100644",
+      "sha256": "949e4da8eff670d7242633f3407c40c416be1f731980861c4229f4c1a71c7e68",
+      "size": 2994
+    },
+    "components/espressif__spi_nand_flash/src/nand_flash_blockdev.c": {
+      "mode": "100644",
+      "sha256": "6d42689ac55d503d90e216bfed695c307c45521aa240b97311b6d276dfc81f49",
+      "size": 13882
+    },
+    "components/espressif__spi_nand_flash/src/nand_impl.c": {
+      "mode": "100644",
+      "sha256": "66769aa0851acd47d201f5884c6ed2d2906b4637ee1f3e3a72bf0f7f610dd041",
+      "size": 28460
+    },
+    "components/espressif__spi_nand_flash/src/nand_impl_linux.c": {
+      "mode": "100644",
+      "sha256": "347215a545c57ff4f140dfbb28b82aec2f1282f3acbc8e83fe3184acec934dc9",
+      "size": 11589
+    },
+    "components/espressif__spi_nand_flash/src/nand_impl_wrap.c": {
+      "mode": "100644",
+      "sha256": "03f76b49d1d95e3115aec27c05dbbabd7abc31cb42260ff6b34039355094f723",
+      "size": 2668
+    },
+    "components/espressif__spi_nand_flash/src/nand_linux_mmap_emul.c": {
+      "mode": "100644",
+      "sha256": "7607557b1ca0fdd976abf93107e9d923c9f391ef13a2c5ac4d1c1c3052ae0167",
+      "size": 9375
+    },
+    "components/espressif__spi_nand_flash/src/nand_wl_blockdev.c": {
+      "mode": "100644",
+      "sha256": "21066fcc8e4e40e754a33171726604048a2eb04da9e0d3e670551adc8563b5d8",
+      "size": 12395
+    },
+    "components/espressif__spi_nand_flash/src/spi_nand_oper.c": {
+      "mode": "100644",
+      "sha256": "0683bc568416e19d839b33abfd520d9f5fcaea38eea1db00de65db4992e973ff",
+      "size": 13867
+    },
+    "components/joltwallet__littlefs/CMakeLists.txt": {
+      "mode": "100644",
+      "sha256": "48f79caf3712a3c4fee3ec8bc55bcc5a93bbcd3fbe79eba41148f638bf9505d1",
+      "size": 1205
+    },
+    "components/joltwallet__littlefs/Kconfig": {
+      "mode": "100644",
+      "sha256": "ada647c8cc2790a157645161310088f31c33948b8cecd000c2512b7335d4f58b",
+      "size": 12173
+    },
+    "components/joltwallet__littlefs/LICENSE": {
+      "mode": "100644",
+      "sha256": "81dfefa7711672ea4a8b17e577d6a834881028d64c26fe3b56a07cc384a52866",
+      "size": 1050
+    },
+    "components/joltwallet__littlefs/LOCAL_CHANGES.md": {
+      "mode": "100644",
+      "sha256": "b10c63391c30d9c71872b0d85a04d017e8e3a99b7e74482225a9483d33ee327e",
+      "size": 1272
+    },
+    "components/joltwallet__littlefs/README.md": {
+      "mode": "100644",
+      "sha256": "522ec85b9099dc68c23aa7c8eb1e910c7f63e54e176616cf20b2c9fd06d008c2",
+      "size": 412
+    },
+    "components/joltwallet__littlefs/idf_component.yml": {
+      "mode": "100644",
+      "sha256": "4aef1ddee22bac4484f1c74eb0f5f64cce3216b462718ea46db5306a28f7d56a",
+      "size": 309
+    },
+    "components/joltwallet__littlefs/image-building-requirements.txt": {
+      "mode": "100644",
+      "sha256": "9434c691c9528226ab030f90868a01d1a10f955dd0d893f14acf91b433afaf9b",
+      "size": 24
+    },
+    "components/joltwallet__littlefs/include/esp_littlefs.h": {
+      "mode": "100644",
+      "sha256": "b97b420be594c1b9f6196d572cdaf3a52e2c0d2372b879988b2a662e3339abba",
+      "size": 9345
+    },
+    "components/joltwallet__littlefs/include/lfs.h": {
+      "mode": "100644",
+      "sha256": "876e1f7e1c709cefcc8582c8ae29f69674cefb95a8804e4119d6df274a782537",
+      "size": 857
+    },
+    "components/joltwallet__littlefs/include/lfs_config.h": {
+      "mode": "100644",
+      "sha256": "b00573b3f2ea7b6ad2cf456dfffa655b1eea49c60cbb74d25318e2831ac90fed",
+      "size": 8306
+    },
+    "components/joltwallet__littlefs/include/lfs_util.h": {
+      "mode": "100644",
+      "sha256": "1ac5cade5e56427f29ebc39f30a0d0ea7337005c3893e712550243e41406c201",
+      "size": 872
+    },
+    "components/joltwallet__littlefs/include/mosaico_littlefs_extension.h": {
+      "mode": "100644",
+      "sha256": "679e03243b2458ae09a7dcd3eb03b9d32afc3b50db8d6dabb406c6bbfe8b2fda",
+      "size": 1027
+    },
+    "components/joltwallet__littlefs/project_include.cmake": {
+      "mode": "100644",
+      "sha256": "290f18f19de6f60e6ccc7385538b04cc6476259dd70a518d4ed1fb565051af8c",
+      "size": 3922
+    },
+    "components/joltwallet__littlefs/src/esp_littlefs.c": {
+      "mode": "100644",
+      "sha256": "178a0f7e2733edac5dfb8d47b8b49534f6f3caa3351642ed16bc5088de5610f9",
+      "size": 96795
+    },
+    "components/joltwallet__littlefs/src/lfs_config.c": {
+      "mode": "100644",
+      "sha256": "c1db7e994651383127c3a2c874303c983b352dca05a0ce87ba27060f5795e481",
+      "size": 828
+    },
+    "components/joltwallet__littlefs/src/littlefs/.gitattributes": {
+      "mode": "100644",
+      "sha256": "50ef1c298084dd4074e25dd4b3cb62879261541ffab67f5f13efa9036b7a3e37",
+      "size": 193
+    },
+    "components/joltwallet__littlefs/src/littlefs/.gitignore": {
+      "mode": "100644",
+      "sha256": "6e209d9a8fab8b03bcac4708e7d1d6bf7b3a332c326834dbab761cc483a80683",
+      "size": 385
+    },
+    "components/joltwallet__littlefs/src/littlefs/LICENSE.md": {
+      "mode": "100644",
+      "sha256": "476f73294dbc49831e404c07268e040cb1f61c7b780bd7170a9de82ea0db09e1",
+      "size": 1521
+    },
+    "components/joltwallet__littlefs/src/littlefs/README.md": {
+      "mode": "100644",
+      "sha256": "4110a4c599b97f64a8f74bbbe5ed4cea48e1a26846106f17f791634e82857e00",
+      "size": 484
+    },
+    "components/joltwallet__littlefs/src/littlefs/lfs.c": {
+      "mode": "100644",
+      "sha256": "741508be02aa1a19aad057f50a185217fd5d559d064b26bb0722057fd43fad0c",
+      "size": 198724
+    },
+    "components/joltwallet__littlefs/src/littlefs/lfs.h": {
+      "mode": "100644",
+      "sha256": "d905060d6ebd826ed2fc9358797ed121e5d4add9609bdab2a43770ed88d439b9",
+      "size": 26832
+    },
+    "components/joltwallet__littlefs/src/littlefs/lfs_util.c": {
+      "mode": "100644",
+      "sha256": "f2fbde533670560434bd9f5a547174cc7c5a4670a02c47b4bd85180dced8b2ec",
+      "size": 988
+    },
+    "components/joltwallet__littlefs/src/littlefs/lfs_util.h": {
+      "mode": "100644",
+      "sha256": "548d46aa524dc7449e16739286c1a422a52f9de727ff0be0c2ffc5593f5ca981",
+      "size": 8049
+    },
+    "components/joltwallet__littlefs/src/littlefs_api.h": {
+      "mode": "100644",
+      "sha256": "7dd052205000ac7b706465abd41a5bc9bcc886d170de2ea2d39ff2d9bd32561c",
+      "size": 8712
+    },
+    "components/joltwallet__littlefs/src/littlefs_bdl.c": {
+      "mode": "100644",
+      "sha256": "309e100a7f66fe3a7daa68f571114d4998c96d40fec1259230fcde59c5f66236",
+      "size": 7032
+    },
+    "components/joltwallet__littlefs/src/littlefs_esp_part.c": {
+      "mode": "100644",
+      "sha256": "16e8398890d94006b5736a6a63cb9a22827992e8bc8b7d9baeb2114569ceeaab",
+      "size": 2816
+    },
+    "components/joltwallet__littlefs/src/littlefs_sdmmc.c": {
+      "mode": "100644",
+      "sha256": "cd0f1eaf098f18312c96e15d6af4b1fd4e0d873c8c2ba4e4deecd7d009899f1d",
+      "size": 1878
+    },
+    "components/mosaico_nand_storage/CMakeLists.txt": {
+      "mode": "100644",
+      "sha256": "3c2bf7aaf4fe85cb7d18329fe18ff69019dc266e0e358806c3a8c139644b1469",
+      "size": 477
+    },
+    "components/mosaico_nand_storage/Kconfig": {
+      "mode": "100644",
+      "sha256": "e402624f3bbf43ff9bbe6cc16eb1b9ad65d06b1c7468f564cf72a5f783f47a96",
+      "size": 1520
+    },
+    "components/mosaico_nand_storage/README.md": {
+      "mode": "100644",
+      "sha256": "22a856c66ac9c50118c840bfed3d62a998322a0b88871eaf79ac0caa07e6df4a",
+      "size": 2844
+    },
+    "components/mosaico_nand_storage/idf_component.yml": {
+      "mode": "100644",
+      "sha256": "c01075eeeb043394cfafc485d41c644aff6df81c3571d1dc7a9fd8ccacc2dbdf",
+      "size": 371
+    },
+    "components/mosaico_nand_storage/include/mosaico_nand_storage.h": {
+      "mode": "100644",
+      "sha256": "17c3d5ac608872a284854b6d4c7bef84ca81b7aeb2c9e9fe1789a4229d46d4a4",
+      "size": 3442
+    },
+    "components/mosaico_nand_storage/private/storage_blockdev.h": {
+      "mode": "100644",
+      "sha256": "4f431cf6c1ab3a0cd58581efe36f5f0f39edb6fabe3b3babaecaac0012ee4f49",
+      "size": 1361
+    },
+    "components/mosaico_nand_storage/private/storage_reclaim.h": {
+      "mode": "100644",
+      "sha256": "0298b8ea8236ad8ad38380104c96b3e97f17b5ab2d284911570178a744af37dc",
+      "size": 280
+    },
+    "components/mosaico_nand_storage/private/storage_volume.h": {
+      "mode": "100644",
+      "sha256": "c7f3fb4f155efef8abef2aaab633dd59ba2a82f49d6a28b94a17237b9550a236",
+      "size": 695
+    },
+    "components/mosaico_nand_storage/src/mosaico_nand_storage.c": {
+      "mode": "100644",
+      "sha256": "7ed0b38ab41702e939e6e039acf58133ec81be3fc937dce8b17dd1fff132afdf",
+      "size": 9823
+    },
+    "components/mosaico_nand_storage/src/storage_blockdev.c": {
+      "mode": "100644",
+      "sha256": "a3d9f61d2bcbbe09b90c7e0eb3eaf4c6448402670c656df65a78dac81141a1a4",
+      "size": 11739
+    },
+    "components/mosaico_nand_storage/src/storage_reclaim.c": {
+      "mode": "100644",
+      "sha256": "668f3002c951924dbff663a1ec5ef7cbf9c604dd9473dabbd6c2ba1aa9a54133",
+      "size": 2112
+    },
+    "components/mosaico_nand_storage/src/storage_volume.c": {
+      "mode": "100644",
+      "sha256": "2687c9d29e9fb53946933c0e11bc2d77d7172d31425f388f7583c104f76c9139",
+      "size": 4871
+    },
+    "components/mosaico_nand_storage/test_app/CMakeLists.txt": {
+      "mode": "100644",
+      "sha256": "b07d134e1754444bc871ccb216a90457c4532d8362201ab5ae5b7bdbf0d06493",
+      "size": 144
+    },
+    "components/mosaico_nand_storage/test_app/README.md": {
+      "mode": "100644",
+      "sha256": "2a90890a117c216d9ff5b2aa99a26fb537f66c240f3e15c141c5931a105fa569",
+      "size": 5266
+    },
+    "components/mosaico_nand_storage/test_app/main/CMakeLists.txt": {
+      "mode": "100644",
+      "sha256": "9ed930465604c94bd3393924e7770c090a7f15f847bd71fe76110ab94b693d1c",
+      "size": 751
+    },
+    "components/mosaico_nand_storage/test_app/main/idf_component.yml": {
+      "mode": "100644",
+      "sha256": "3e6092506ebb208ab2a854cf6d4062f44c414fa46019fc9bc822b1c8a95c2bbc",
+      "size": 164
+    },
+    "components/mosaico_nand_storage/test_app/main/nand_test_common.c": {
+      "mode": "100644",
+      "sha256": "c020c953fb300001317df898ec021930a39bf58d56b98db558f42c951abd4813",
+      "size": 8598
+    },
+    "components/mosaico_nand_storage/test_app/main/nand_test_common.h": {
+      "mode": "100644",
+      "sha256": "5b7befb4659515a73f392654edaee09a595621a127d4eadac99f83ffcf81cb32",
+      "size": 1739
+    },
+    "components/mosaico_nand_storage/test_app/main/test_app_main.c": {
+      "mode": "100644",
+      "sha256": "5c8de250fb49ee03973de82041ff7c37630fe0284123e16e4ad7091475ea32c4",
+      "size": 864
+    },
+    "components/mosaico_nand_storage/test_app/main/test_nand_copy_faults.c": {
+      "mode": "100644",
+      "sha256": "87d029e475b203599d8ae429cdb8a5fe1bf40b5f4c024ffcf6475ccfd142202c",
+      "size": 17028
+    },
+    "components/mosaico_nand_storage/test_app/main/test_nand_manual.c": {
+      "mode": "100644",
+      "sha256": "3c3e4101cee9eba67bac7908957eff622958b448559e62fae0a7fb20ba6504f9",
+      "size": 18529
+    },
+    "components/mosaico_nand_storage/test_app/main/test_nand_power_loss.c": {
+      "mode": "100644",
+      "sha256": "9161f40ed7336189aef8f07661907742945113ae4b8f23d932907979360b7381",
+      "size": 63927
+    },
+    "components/mosaico_nand_storage/test_app/main/test_nand_raw.c": {
+      "mode": "100644",
+      "sha256": "1307c775dfb281151faa27a78390af6aaa174c065dd954e4e15398567b04fe25",
+      "size": 18337
+    },
+    "components/mosaico_nand_storage/test_app/main/test_nand_storage.c": {
+      "mode": "100644",
+      "sha256": "6c98621c9121c9150b3d57d5f141067f17501de12a1ebee54bc33af38a46a881",
+      "size": 9217
+    },
+    "components/mosaico_nand_storage/test_app/power_loss_test.py": {
+      "mode": "100755",
+      "sha256": "c026d34155e3c5193b2e3dbb717ba5d137451ace81e45e3986df5174ce505a7e",
+      "size": 57308
+    },
+    "components/mosaico_nand_storage/test_app/pytest_mosaico_nand_storage.py": {
+      "mode": "100644",
+      "sha256": "e1c6e3174bb80d2529319f645235ab7a8a7ee8e724f3085330346cf6dddde526",
+      "size": 483
+    },
+    "components/mosaico_nand_storage/test_app/sdkconfig.defaults": {
+      "mode": "100644",
+      "sha256": "fbb1b39f6be07711bc7f0d202fb51f06d367c837e1b117a30ae663b5cea9e7b8",
+      "size": 549
+    }
+  },
+  "license": "Apache-2.0",
+  "license_file": "LICENSE",
+  "license_sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+  "license_source": "components/esp-mosaico-bsp/LICENSE",
+  "local_patches": {
+    "tools/patches/esp-mosaico-bsp-lcd-touch-public.patch": "3f9b48ded151f6009f5f8e19353a7125cee4df9230abe8b1d333173749f81e72"
+  },
+  "schema": 2,
+  "source_trees": {
+    "components/esp-mosaico-bsp": "97b2022359c80d15d62b7e07e0f456e992682e6e",
+    "components/espressif__dhara": "176a4ae799e07831e611cc5c57c8fef403eef10a",
+    "components/espressif__spi_nand_flash": "7bf076b157a4135d842934235671b361b07a76a2",
+    "components/joltwallet__littlefs": "c8e582c42aa8c8b65b68beae713181bd635474e4",
+    "components/mosaico_nand_storage": "8abf9083c7857674af2240fad0def4f4446b4f79"
+  },
+  "upstream": "https://github.com/esp-mosaico/esp-mosaico-bsp"
+}

@@ -1,0 +1,6 @@
+version: "1.0.0"
+description: >-
+  16 kHz pure-float mono audio synthesizer (6-voice waveform / Karplus-Strong /
+  singing bowl / UI SFX / drone / Morse), dual-layer procedural ambient noise
+  engine, on-demand PSRAM Q16.16 resampling stream ring buffer, PCM clip player,
+  and reentrant multi-slot voice recorder with pitch-shifted playback.

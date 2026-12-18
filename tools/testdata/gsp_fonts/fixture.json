@@ -1,0 +1,22 @@
+{
+ "screen": "fixture",
+ "w": 480,
+ "h": 480,
+ "screen_bg": "#102030",
+ "swipe": false,
+ "objects": [
+  {"type": "label", "x": 10, "y": 10, "w": 200, "h": 28, "text": "AV?",
+   "font": "../../../components/mosaico_fonts/gsp/mosaico_body_24.ttf", "font_size": 24,
+   "fg_color": "#FFFFFF", "text_align": "left"},
+  {"type": "label", "x": 10, "y": 50, "w": 200, "h": 28, "text": "", "name": "value",
+   "bind": "value", "font_charset": "12",
+   "font": "../../../components/mosaico_fonts/gsp/mosaico_body_24.ttf", "font_size": 24,
+   "fg_color": "#FFFFFF", "text_align": "left"},
+  {"type": "label", "x": 10, "y": 90, "w": 200, "h": 17, "text": "1%",
+   "font": "../../../components/mosaico_fonts/gsp/mosaico_unitNumber_24.ttf", "font_size": 24,
+   "fg_color": "#FFFFFF", "text_align": "left"},
+  {"type": "label", "x": 10, "y": 120, "w": 200, "h": 137, "text": "-",
+   "font": "../../../components/mosaico_fonts/gsp/mosaico_dataValue_64.ttf", "font_size": 64,
+   "fg_color": "#FFFFFF", "text_align": "left"}
+ ]
+}

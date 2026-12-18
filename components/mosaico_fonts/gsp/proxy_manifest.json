@@ -1,0 +1,102 @@
+{
+  "format": 1,
+  "note": "TrueType proxies of the glyph store's fonts for gspc (route B). Regenerate or verify with gsp_fonts.py proxies; see FONT-SOURCE.md.",
+  "fonts": {
+    "mosaico_emphasis_20": {
+      "source": "../glyphs/mosaico_emphasis_20.mgf",
+      "sourceSha256": "134ef9b13e259104204acc327419ed81f3264360c261241b6ef59a32402764b9",
+      "proxy": "mosaico_emphasis_20.ttf",
+      "proxySha256": "e56d361101db34512c60e80b9ac1a7f7bc02723ed7a9ef4b7588aa2948446d8f",
+      "generator": "components/mosaico_fonts/tools/gsp_fonts.py proxy (fontTools 4.61.1, 64 units/px)",
+      "sizePx": 20,
+      "glyphs": 364,
+      "kernedPairs": 376,
+      "baselineShift": 0
+    },
+    "mosaico_body_24": {
+      "source": "../glyphs/mosaico_body_24.mgf",
+      "sourceSha256": "b1fdfbb6be1b2c3daba9786b23f9a45714faa3fc394391b3d598a91644930b96",
+      "proxy": "mosaico_body_24.ttf",
+      "proxySha256": "21eee1a2c521c34c9e77d9f67a56fd675ecf8f1254e5433af483069ff9c36346",
+      "generator": "components/mosaico_fonts/tools/gsp_fonts.py proxy (fontTools 4.61.1, 64 units/px)",
+      "sizePx": 24,
+      "glyphs": 364,
+      "kernedPairs": 404,
+      "baselineShift": 0
+    },
+    "mosaico_unitNumber_24": {
+      "source": "../glyphs/mosaico_unitNumber_24.mgf",
+      "sourceSha256": "000cc3addcd444e44f90db1e9074b85f3b425581c9e39361ec594f69e0f80e3e",
+      "proxy": "mosaico_unitNumber_24.ttf",
+      "proxySha256": "e8d76cd3b089a291acac1bcaf5b43eca45966d8e94a5b0d19c4cee5c8563d603",
+      "generator": "components/mosaico_fonts/tools/gsp_fonts.py proxy (fontTools 4.61.1, 64 units/px)",
+      "sizePx": 24,
+      "glyphs": 16,
+      "kernedPairs": 0,
+      "baselineShift": 0
+    },
+    "mosaico_title_36": {
+      "source": "../glyphs/mosaico_title_36.mgf",
+      "sourceSha256": "2572e09fe73635d37b2c07eb3632c18c00eebe2a348b482231e8f19648f31658",
+      "proxy": "mosaico_title_36.ttf",
+      "proxySha256": "e9e307892ce4758177cb22f61a3fa718cc59f9d8cc3826066a7273434025a658",
+      "generator": "components/mosaico_fonts/tools/gsp_fonts.py proxy (fontTools 4.61.1, 64 units/px)",
+      "sizePx": 36,
+      "glyphs": 364,
+      "kernedPairs": 630,
+      "baselineShift": 0
+    },
+    "mosaico_dataValue_64": {
+      "source": "../glyphs/mosaico_dataValue_64.mgf",
+      "sourceSha256": "a047f386041d65a49cfeb4a14712ac085ca2930145b70346722e7bf9611cb029",
+      "proxy": "mosaico_dataValue_64.ttf",
+      "proxySha256": "74edfeaf8aa0c0d889c6837b31ffc4d8c02313c3ed8cadf17b77baac1d028cdf",
+      "generator": "components/mosaico_fonts/tools/gsp_fonts.py proxy (fontTools 4.61.1, 64 units/px)",
+      "sizePx": 64,
+      "glyphs": 15,
+      "kernedPairs": 0,
+      "baselineShift": 0
+    },
+    "mosaico_hudValue_104": {
+      "source": "../glyphs/mosaico_hudValue_104.mgf",
+      "sourceSha256": "8c50ff4ed0bea1ab73dd9298f7d3c43b19fc281542fd26a97c1b99ca692b0427",
+      "proxy": "mosaico_hudValue_104.ttf",
+      "proxySha256": "6246a67fd1ec4848b5be3d7c330484a49e5e6623b8b2a9bd293b498db984561c",
+      "generator": "components/mosaico_fonts/tools/gsp_fonts.py proxy (fontTools 4.61.1, 64 units/px)",
+      "sizePx": 104,
+      "glyphs": 15,
+      "kernedPairs": 0,
+      "baselineShift": 0
+    },
+    "mosaico_wordmark_56": {
+      "source": "../glyphs/mosaico_wordmark_56.mgf",
+      "sourceSha256": "98b542b03320d606cae493580bd4ae90e122ad8146c24e8479c43eb0bc0b7d11",
+      "proxy": "mosaico_wordmark_56.ttf",
+      "proxySha256": "8beaadb1b1fa3651bae8bf567fd705882adf7b7f67c6d490e922b08d2616a916",
+      "generator": "components/mosaico_fonts/tools/gsp_fonts.py proxy (fontTools 4.61.1, 64 units/px)",
+      "sizePx": 56,
+      "glyphs": 26,
+      "kernedPairs": 152,
+      "baselineShift": 0
+    },
+    "mosaico_conversation_24": {
+      "source": "../glyphs/font_noto_common_24_4.mgf",
+      "sourceSha256": "46d8c449a4a909ed5c82afff09086307a23e096285af56114f202f356a39d407",
+      "proxy": "mosaico_conversation_24.ttf",
+      "proxySha256": "601b9dfcc5d41d6bcfd90632acc75b74eee16744e8c860b85e748d33f02c7613",
+      "generator": "components/mosaico_fonts/tools/gsp_fonts.py proxy (fontTools 4.61.1, 64 units/px)",
+      "sizePx": 24,
+      "glyphs": 6653,
+      "kernedPairs": 0,
+      "baselineShift": 0,
+      "fallback": {
+        "source": "../glyphs/mosaico_body_24.mgf",
+        "sourceSha256": "b1fdfbb6be1b2c3daba9786b23f9a45714faa3fc394391b3d598a91644930b96",
+        "codepoints": [
+          "U+76F9",
+          "U+7BDD"
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "display": { "width": 480, "height": 480, "pixel_format": "rgb565-le" },
+  "keys": {
+    "top": { "runtime_key": 0, "label": "Lock / Home" },
+    "action": { "runtime_key": 1, "label": "Action" },
+    "power": { "runtime_key": null, "label": "Power path" },
+    "reset": { "runtime_key": null, "label": "Factory reset" }
+  },
+  "subboards": {
+    "left": { "slot": 0, "connector": "left", "fixture": "camera", "rotated_180": false },
+    "right": { "slot": 1, "connector": "right", "fixture": "sensor", "rotated_180": true }
+  }
+}

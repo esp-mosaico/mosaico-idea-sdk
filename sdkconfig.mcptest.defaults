@@ -1,0 +1,2 @@
+# Bench only. Use with sdkconfig.voiceperf.defaults.
+CONFIG_MOSAICO_BOARD_DEV_MCP_TEST=y

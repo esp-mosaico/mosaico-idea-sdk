@@ -1,0 +1,10 @@
+{
+ "fragment": "toast",
+ "note": "S6 toast (the LVGL UI's, the parity reference): a box centred at y 79, 50 px tall (the conversation font's 30 px line + 2 x 9 padding + 2 x 1 border), radius 11, fill #0A0D12 at 240, a 1 px border in the accent at 90, and the message in the conversation font in #D8DCE2, which is RGB565 0xDEFC, authored exactly as #DEDFE7 (O4). GSP draws it as GSP draws a box with a label: one rounded rect for the fill, one for the border, and one runtime label that GSP itself centres and lays out. The fills fade natively; the border is a stroke GSP cannot fade at runtime, so it switches, like text. The box keeps LVGL's maximum width, 373: GSP sizes a box at compile time (auto-layout does not re-run on a runtime write, and a runtime `w` is quantised to 101 steps of its range), so it cannot hug a message it is given at run time. LVGL's box hugs its text, so a message narrower than 341 px leaves the GSP box wider than LVGL's - a proposed deviation, measured by tools/gsp_chrome_gate.py, not an approved one. The text itself lands in the same pixels: LVGL centres the hugging box on x 240 and GSP centres the line in a box centred on 240.",
+ "objects": [
+  {"type": "container", "name": "toast", "x": 0, "y": {"default": 79, "min": 60, "max": 100}, "w": 480, "h": 50, "hidden": true, "bind": "toast_visible", "bind_target": "visible"},
+  {"type": "rect", "name": "toast_fill", "parent_name": "toast", "x": 54, "y": 0, "w": 373, "h": 50, "radius": 11, "bg_color": "#080C10", "opacity": {"default": 0, "min": 0, "max": 255}},
+  {"type": "rect", "name": "toast_border", "parent_name": "toast", "x": 54, "y": 0, "w": 373, "h": 50, "radius": 11, "border_color": {"theme": "accent"}, "border_width": 1, "opacity": 90, "hidden": true, "bind": "toast_border_visible", "bind_target": "visible"},
+  {"type": "label", "name": "toast_text", "parent_name": "toast", "x": 54, "y": 10, "w": 373, "font": "mosaico_conversation_24", "text_scope": "conversation", "font_charset": "*", "fg_color": "#DEDFE7", "text_align": "center", "bind": "toast_text", "bind_target": "text", "hidden": true}
+ ]
+}
