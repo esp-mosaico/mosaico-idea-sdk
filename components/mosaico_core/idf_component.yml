@@ -1,5 +1,5 @@
 # Mosaico framework core using the stable mosaico_runtime compatibility API.
-version: "0.9.2"
+version: "0.9.3"
 description: Mosaico device system layer (stable mosaico_runtime API, ESP-GSP UI)
 dependencies:
   espressif/esp-gsp:

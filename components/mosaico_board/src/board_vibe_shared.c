@@ -392,6 +392,14 @@ size_t board_store_read_shared_wifi_profiles(
     return count;
 }
 
+bool board_store_has_shared_wifi(void)
+{
+    board_wifi_profile_t profiles[BOARD_WIFI_REMEMBERED_MAX] = {0};
+    const size_t count = vibe_profiles_load(profiles);
+    memset(profiles, 0, sizeof(profiles));
+    return count > 0u;
+}
+
 bool board_store_read_shared_wifi(char ssid[33], char password[65])
 {
     if (ssid == NULL || password == NULL) return false;
@@ -491,6 +499,39 @@ bool board_store_write_shared_wifi(const char *ssid, const char *password)
 
     vibe_mark_wifi_synced();
     return true;
+}
+
+bool board_store_clear_shared_wifi(void)
+{
+    if (!vibe_sysmeta_ready()) return false;
+    bool ok = true;
+
+    nvs_handle_t hs;
+    esp_err_t err = nvs_open_from_partition(SYSMETA_PARTITION, VIBE_SHARED_NS,
+                                            NVS_READWRITE, &hs);
+    if (err == ESP_OK) {
+        esp_err_t e1 = nvs_erase_key(hs, "wifi_ssid");
+        if (e1 == ESP_ERR_NVS_NOT_FOUND) e1 = ESP_OK;
+        esp_err_t e2 = nvs_erase_key(hs, "wifi_password");
+        if (e2 == ESP_ERR_NVS_NOT_FOUND) e2 = ESP_OK;
+        if (e1 != ESP_OK || e2 != ESP_OK || nvs_commit(hs) != ESP_OK) ok = false;
+        nvs_close(hs);
+    } else if (err != ESP_ERR_NVS_NOT_FOUND) {
+        ok = false;
+    }
+
+    nvs_handle_t hw;
+    err = nvs_open_from_partition(SYSMETA_PARTITION, VIBE_WIFI_NS,
+                                  NVS_READWRITE, &hw);
+    if (err == ESP_OK) {
+        if (nvs_erase_all(hw) != ESP_OK || nvs_commit(hw) != ESP_OK) ok = false;
+        nvs_close(hw);
+    } else if (err != ESP_ERR_NVS_NOT_FOUND) {
+        ok = false;
+    }
+
+    vibe_mark_wifi_synced();
+    return ok;
 }
 
 bool board_store_shared_wifi_was_synced(void)

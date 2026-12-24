@@ -219,6 +219,8 @@ static struct {
   unsigned connects, disconnects, fail_connects;
   unsigned fail_connect_not_started;
   unsigned fail_start_once;
+  bool fail_flash_nvs_space;
+  bool clear_ram_sta_on_stop;
   int ap_sta_count;
   bool fail_ap_sta_list;
   unsigned dhcps_stops, dhcps_starts;
@@ -275,10 +277,16 @@ esp_err_t esp_wifi_start(void) {
 esp_err_t esp_wifi_stop(void) {
   if (!W.started) return ESP_ERR_WIFI_NOT_STARTED;
   W.started = W.associated = W.connect_pending = false;
+  if (W.clear_ram_sta_on_stop && W.storage == WIFI_STORAGE_RAM) {
+    memset(&W.active, 0, sizeof W.active);
+  }
   return ESP_OK;
 }
 esp_err_t esp_wifi_set_storage(wifi_storage_t storage) { W.storage = storage; return ESP_OK; }
 esp_err_t esp_wifi_set_config(wifi_interface_t iface, wifi_config_t *config) {
+  if (W.storage == WIFI_STORAGE_FLASH && W.fail_flash_nvs_space) {
+    return ESP_ERR_NVS_NOT_ENOUGH_SPACE;
+  }
   if (iface == WIFI_IF_AP) { W.ap = *config; return ESP_OK; }
   W.active = *config;
   if (W.storage == WIFI_STORAGE_FLASH) W.flash = *config;
@@ -410,6 +418,7 @@ esp_err_t httpd_stop(httpd_handle_t handle) {
 /* ── The rest of the board ──────────────────────────────────────── */
 static struct {
   bool provisioned;             /* the NVS marker */
+  bool fail_local_nvs;          /* simulates default NVS partition out of space */
   bool shared_wifi_synced;
   char shared_ssid[33];
   char shared_password[65];
@@ -423,9 +432,13 @@ static struct {
 
 bool board_store_get_provisioned(void) { return B.provisioned; }
 bool board_store_set_provisioned(bool on) {
+  if (B.fail_local_nvs) return false;
   B.provisioned = on;
   if (!on) B.shared_wifi_synced = false;
   return true;
+}
+bool board_store_has_shared_wifi(void) {
+  return B.shared_ssid[0] != '\0' || B.extra_profile_count > 0u;
 }
 size_t board_store_read_shared_wifi_profiles(
     board_wifi_profile_t profiles[BOARD_WIFI_REMEMBERED_MAX]) {
@@ -459,6 +472,14 @@ bool board_store_write_shared_wifi(const char *ssid, const char *password) {
   if (!ssid || !ssid[0]) return false;
   snprintf(B.shared_ssid, sizeof B.shared_ssid, "%s", ssid);
   snprintf(B.shared_password, sizeof B.shared_password, "%s", password ? password : "");
+  B.shared_wifi_synced = true;
+  return true;
+}
+bool board_store_clear_shared_wifi(void) {
+  memset(B.shared_ssid, 0, sizeof B.shared_ssid);
+  memset(B.shared_password, 0, sizeof B.shared_password);
+  memset(B.extra_profiles, 0, sizeof B.extra_profiles);
+  B.extra_profile_count = 0;
   B.shared_wifi_synced = true;
   return true;
 }
@@ -1355,6 +1376,163 @@ static void test_session_ap_releases_port80_and_restores_on_failure(void) {
   H.station_home = NULL;
 }
 
+/* Reproduces 52FA: default NVS (0x200000) is full so nvs.net80211 returns
+ * ESP_ERR_NVS_NOT_ENOUGH_SPACE and local mosaico/prov cannot be written,
+ * while Vibe Mode's shared sysmeta holds valid Wi-Fi credentials. Boot must
+ * fall back to RAM + sysmeta, inherit and join Vibe's Wi-Fi, allow scanning,
+ * and survive a Session AP stop/start cycle. */
+static void test_vibe_wifi_boot_survives_full_default_nvs(void) {
+  if (board_network_ready()) {
+    assert(board_network_shutdown());
+    pump();
+  }
+  memset(&W, 0, sizeof W);
+  memset(&S, 0, sizeof S);
+  S.has_entries = true;
+  memset(&B, 0, sizeof B);
+  memset(s_handlers, 0, sizeof s_handlers);
+  s_head = s_tail = 0;
+  s_cleanup_done_events = 0;
+  s_cleanup_settled = 0;
+  W.fail_flash_nvs_space = true;
+  W.clear_ram_sta_on_stop = true;
+  B.fail_local_nvs = true;
+  snprintf(W.world_password, sizeof W.world_password, "home-password");
+  snprintf(B.shared_ssid, sizeof B.shared_ssid, "home");
+  snprintf(B.shared_password, sizeof B.shared_password, "home-password");
+
+  assert(board_network_init(NULL));
+  assert(!B.provisioned && W.storage == WIFI_STORAGE_RAM);
+  assert(board_network_has_credentials());
+  pump();
+  radio_answer();
+  assert(state() == MOSAICO_BOARD_NETWORK_ONLINE && W.connects == 1);
+
+  /* User Wi-Fi scan still works cleanly while degraded. */
+  assert(mosaico_board_network_scan_request() == ESP_OK);
+  pump();
+  assert(S.starts == 1 && S.in_progress);
+  wifi_event_sta_scan_done_t done = { .status = 0 };
+  post_wifi(WIFI_EVENT_SCAN_DONE, &done, sizeof done);
+  pump();
+  assert(!S.in_progress);
+
+  /* Non-portal Session AP stop/start restores remembered RAM STA creds. */
+  mosaico_board_network_session_ap_t s1 = MOSAICO_BOARD_NETWORK_SESSION_AP_INVALID;
+  assert(mosaico_board_network_session_ap_open(&s1) == ESP_OK);
+  pump();
+  assert(mosaico_board_network_session_ap_close(s1) == ESP_OK);
+  pump();
+  radio_answer();
+  assert(state() == MOSAICO_BOARD_NETWORK_ONLINE &&
+         !strcmp((const char *)W.active.sta.ssid, "home"));
+}
+
+/* On a board whose default NVS is full and Vibe Mode has no Wi-Fi yet,
+ * SoftAP provisioning must open in RAM, reject wrong passwords without
+ * polluting sysmeta, and persist verified credentials into Vibe sysmeta. */
+static void test_provisioning_survives_full_default_nvs_via_vibe_sysmeta(void) {
+  if (board_network_ready()) {
+    assert(board_network_shutdown());
+    pump();
+  }
+  memset(&W, 0, sizeof W);
+  memset(&S, 0, sizeof S);
+  S.has_entries = true;
+  memset(&B, 0, sizeof B);
+  memset(s_handlers, 0, sizeof s_handlers);
+  s_head = s_tail = 0;
+  s_cleanup_done_events = 0;
+  s_cleanup_settled = 0;
+  W.fail_flash_nvs_space = true;
+  B.fail_local_nvs = true;
+  snprintf(W.world_password, sizeof W.world_password, "home-password");
+
+  assert(board_network_init(NULL));
+  pump();
+  assert(state() == MOSAICO_BOARD_NETWORK_OFFLINE);
+
+  open_setup();
+  assert(W.storage == WIFI_STORAGE_RAM);
+
+  /* Wrong password never reaches sysmeta and reopens SoftAP. */
+  submit("home", "wrong-password");
+  radio_answer();
+  advance_ms(3250);
+  radio_answer();
+  assert(B.prov_step == 4 && B.shared_ssid[0] == '\0');
+  advance_ms(500);
+  assert(board_network_accepting_credentials());
+
+  /* Correct password connects and persists to Vibe Mode shared sysmeta. */
+  submit("home", "home-password");
+  radio_answer();
+  assert(B.prov_step == 3 && portal() == PORTAL_STATE_SUCCESS);
+  assert(state() == MOSAICO_BOARD_NETWORK_ONLINE);
+  assert(!strcmp(B.shared_ssid, "home") &&
+         !strcmp(B.shared_password, "home-password"));
+  advance_ms(91000);
+  settle_cleanup();
+  assert(state() == MOSAICO_BOARD_NETWORK_ONLINE);
+}
+
+/* On-device keyboard Wi-Fi switch (board_station_change) on a full-default-NVS
+ * board must roll back wrong passwords cleanly in RAM and report CONNECTED
+ * (not CONNECTED_UNSAVED) when Vibe shared sysmeta persists the new network. */
+static void test_station_change_survives_full_default_nvs_via_vibe_sysmeta(void) {
+  test_vibe_wifi_boot_survives_full_default_nvs();
+
+  /* Wrong password restores Vibe's "home" in RAM without overwriting sysmeta. */
+  submit("home", "wrong-password");
+  radio_answer();
+  radio_answer();
+  assert(B.wifi_change == MOSAICO_WIFI_CHANGE_FAILED);
+  assert(!strcmp(B.shared_password, "home-password"));
+  radio_answer();
+  assert(state() == MOSAICO_BOARD_NETWORK_ONLINE);
+
+  /* Valid rotated password persists to Vibe shared sysmeta -> CONNECTED. */
+  snprintf(W.world_password, sizeof W.world_password, "rotated-vibe-pass");
+  submit("home", "rotated-vibe-pass");
+  radio_answer();
+  assert(B.wifi_change == MOSAICO_WIFI_CHANGE_CONNECTED);
+  assert(!strcmp(B.shared_ssid, "home") &&
+         !strcmp(B.shared_password, "rotated-vibe-pass"));
+  assert(state() == MOSAICO_BOARD_NETWORK_ONLINE);
+  assert(board_network_shutdown());
+  pump();
+}
+
+/* Public remembered/change-status/forget APIs used by Vibe-style in-place
+ * Wi-Fi settings without jumping to SoftAP QR. */
+static void test_public_remembered_status_and_forget(void) {
+  boot("home", "home-password", true);
+  assert(state() == MOSAICO_BOARD_NETWORK_ONLINE);
+  assert(mosaico_board_network_is_remembered("home"));
+  assert(!mosaico_board_network_is_remembered("unknown"));
+
+  uint32_t seq0 = 0;
+  mosaico_board_wifi_change_status_t st = MOSAICO_BOARD_WIFI_CHANGE_NONE;
+  assert(mosaico_board_network_change_snapshot(&seq0, &st));
+
+  snprintf(W.world_password, sizeof W.world_password, "new-vibe-pass");
+  submit("home", "new-vibe-pass");
+  radio_answer();
+  uint32_t seq1 = 0;
+  assert(mosaico_board_network_change_snapshot(&seq1, &st));
+  assert(seq1 == seq0 + 1u && st == MOSAICO_BOARD_WIFI_CHANGE_CONNECTED);
+
+  /* Forget clears both Vibe shared sysmeta and local flash, and disconnects. */
+  assert(mosaico_board_network_forget() == ESP_OK);
+  pump();
+  assert(!mosaico_board_network_is_remembered("home"));
+  assert(!board_network_has_credentials());
+  assert(B.shared_ssid[0] == '\0' && !B.provisioned);
+  assert(state() == MOSAICO_BOARD_NETWORK_OFFLINE);
+  assert(board_network_shutdown());
+  pump();
+}
+
 int main(void) {
   test_mdns_name_is_stable_across_networks();
   test_boot_joins_the_verified_network();
@@ -1381,7 +1559,11 @@ int main(void) {
   test_session_ap_closing_handoff_and_single_dhcps_pass();
   test_session_ap_client_count_waits_for_dhcp_and_remaining_sta();
   test_session_ap_releases_port80_and_restores_on_failure();
+  test_vibe_wifi_boot_survives_full_default_nvs();
+  test_provisioning_survives_full_default_nvs_via_vibe_sysmeta();
+  test_station_change_survives_full_default_nvs_via_vibe_sysmeta();
+  test_public_remembered_status_and_forget();
   assert(!board_network_ready());
-  puts("network owner: 25 behavioral tests passed");
+  puts("network owner: 29 behavioral tests passed");
   return 0;
 }

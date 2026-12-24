@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## 0.9.3 — 2026-12-24
+
+Vibe Mode `sysmeta` Wi-Fi credential sharing, full-NVS boot resilience, and direct in-app Wi-Fi Settings APIs verified on ESP32-S31 hardware:
+
+- **Vibe Mode shared `sysmeta` Wi-Fi inheritance & full-NVS hardening (`board_network.c`, `board_store.c`, `board_vibe_shared.c`, `board_start.c`)**:
+  - Proactively checks `nvs_get_stats("nvs")` before `esp_wifi_set_config()` and falls back cleanly to `WIFI_STORAGE_RAM` with blank-STA PMK cache invalidation so a full default `nvs` partition (`ESP_ERR_NVS_NOT_ENOUGH_SPACE`) neither aborts Wi-Fi startup nor triggers `libnet80211` `reason=15 (4WAY_HANDSHAKE_TIMEOUT)`.
+  - Loads, saves, and switches Wi-Fi credentials against Vibe Mode's shared `sysmeta` partition first (`wifi_ssid` / `wifi_password`), guaranteeing seamless Wi-Fi sharing across Vibe Mode and IDEAs.
+  - Added allowlisted foreign-IDEA namespace reclamation (`board_store_reclaim_nvs_if_starved()` when `free_entries < 256`) on the default `nvs` partition while strictly preserving `sysmeta` and active system/XiaoZhi/Wi-Fi/BLE/product namespaces.
+- **Direct product Wi-Fi Settings APIs (`mosaico_board_product.h`, `board_network.c`, `board_vibe_shared.c`)**:
+  - Added `mosaico_board_network_is_remembered()`, `mosaico_board_network_change_snapshot()`, `mosaico_board_network_forget()`, and `board_store_clear_shared_wifi()` (clears Wi-Fi keys in `sysmeta` without touching custom shared keys or `vibe_prefs`), enabling products to implement Vibe Mode's 2-screen direct Wi-Fi flow natively with `MOSAICO_WITH_WIFI_SETUP_UI OFF`.
+- **Regression tests**: Expanded `sim/test_network_owner.c` to 29 behavioral tests (remembered lookup, atomic status snapshots, forget, full-NVS RAM fallback, PMK cache invalidation) and extended `sim/test_board_store.c` for `board_store_clear_shared_wifi()`.
+
 ## 0.9.2 — 2026-12-24
 
 Session AP lifecycle hardening, real-time audio lock hygiene, and BLE GATT CCCD headroom verified on ESP32-S31 hardware:

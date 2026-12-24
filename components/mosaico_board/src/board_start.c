@@ -276,7 +276,9 @@ bool mosaico_board_start_ex(const mosaico_board_config_t *config)
 
     /* Restore the product before allocating the station or starting its
      * asynchronous connection. Network calls report unavailable until ready. */
-    if (!board_backend_start_ui(config, board_store_get_provisioned())) {
+    const bool has_network = board_store_get_provisioned() ||
+                             board_store_has_shared_wifi();
+    if (!board_backend_start_ui(config, has_network)) {
         board_start_cleanup();
         return false;
     }

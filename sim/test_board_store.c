@@ -396,6 +396,13 @@ static void test_vibe_shared_inheritance(unsigned step) {
     assert(!strcmp(profiles[1].ssid, "AppNetwork") && !strcmp(profiles[1].password, "app-pass-890"));
     assert(!strcmp(profiles[2].ssid, "VibeHome") && !strcmp(profiles[2].password, "vibe-secret-123"));
 
+    /* Clearing shared Wi-Fi removes wifi credentials while keeping user shared keys. */
+    assert(board_store_clear_shared_wifi());
+    assert(!board_store_read_shared_wifi(ssid, pass));
+    char kept[64] = {0};
+    assert(mosaico_shared_get("api_key", kept, sizeof kept) == ESP_OK &&
+           !strcmp(kept, "shared-token-xyz"));
+
     assert(board_store_factory_reset() == ESP_OK);
     assert(!board_store_read_shared_wifi(ssid, pass));
   }

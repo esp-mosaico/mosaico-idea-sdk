@@ -214,8 +214,9 @@ static void write_state(const mosaico_state_blob_t *blob)
         decoded_ok ? board_vibe_shared_sync_state(&decoded) : 0u;
 
     nvs_handle_t handle;
-    if (nvs_open(NS, NVS_READWRITE, &handle) != ESP_OK) {
-        ESP_LOGW(TAG, "NVS state open failed");
+    esp_err_t open_err = nvs_open(NS, NVS_READWRITE, &handle);
+    if (open_err != ESP_OK) {
+        ESP_LOGW(TAG, "NVS state open failed: %s", esp_err_to_name(open_err));
         return;
     }
     esp_err_t err = nvs_set_blob(handle, KEY_STATE, blob->bytes,
@@ -232,8 +233,9 @@ static void write_product_blob(const product_write_t *write)
 {
     if (write == NULL || write->blob == NULL || write->size == 0) return;
     nvs_handle_t handle;
-    if (nvs_open(PRODUCT_NS, NVS_READWRITE, &handle) != ESP_OK) {
-        ESP_LOGW(TAG, "product state open failed");
+    esp_err_t open_err = nvs_open(PRODUCT_NS, NVS_READWRITE, &handle);
+    if (open_err != ESP_OK) {
+        ESP_LOGW(TAG, "product state open failed: %s", esp_err_to_name(open_err));
         return;
     }
     if (s_product_key[0] == '\0') {
@@ -253,8 +255,9 @@ static void write_product_blob(const product_write_t *write)
 static bool write_provisioned(bool on)
 {
     nvs_handle_t handle;
-    if (nvs_open(NS, NVS_READWRITE, &handle) != ESP_OK) {
-        ESP_LOGW(TAG, "NVS provisioning open failed");
+    esp_err_t open_err = nvs_open(NS, NVS_READWRITE, &handle);
+    if (open_err != ESP_OK) {
+        ESP_LOGW(TAG, "NVS provisioning open failed: %s", esp_err_to_name(open_err));
         return false;
     }
     esp_err_t err = nvs_set_u8(handle, KEY_PROV, on ? 1 : 0);
@@ -406,9 +409,106 @@ bool board_store_schedule_save(const void *data, size_t size)
     return false;
 }
 
+#ifdef ESP_PLATFORM
+static bool board_store_nvs_namespace_preserved(const char *ns)
+{
+    static const char *const k_keep[] = {
+        NS,
+        LEGACY_PRODUCT_NS,
+        "mosaico_search",
+        "nvs.net80211",
+        "phy",
+        "nimble_bond",
+        "board",
+        "mqtt",
+        "websocket",
+        "wifi",
+        "mp_ncm",
+        "pocket_fans",
+        "esp_claw",
+        "claw_app",
+        "claw_rt",
+    };
+    if (ns == NULL || ns[0] == '\0') return true;
+    for (size_t i = 0; i < sizeof(k_keep) / sizeof(k_keep[0]); i++) {
+        if (strcmp(ns, k_keep[i]) == 0) return true;
+    }
+    return false;
+}
+
+/* Reclaim orphaned namespaces left behind in the Application Region's default
+ * `nvs` partition (0x200000) by previously installed third-party IDEAs when
+ * writable headroom drops below one page above NVS's mandatory 126-entry GC
+ * reserve. Never touches `sysmeta` (Vibe Mode / Recovery / Iris identity) or
+ * active SDK / XiaoZhi / Wi-Fi / BLE namespaces. */
+static void board_store_reclaim_nvs_if_starved(void)
+{
+    nvs_stats_t before = {0};
+    if (nvs_get_stats("nvs", &before) != ESP_OK) return;
+    if (before.free_entries >= 256u) return;
+
+    unsigned reclaimed_ns = 0u;
+    for (unsigned pass = 0u; pass < 3u; pass++) {
+        char foreign[32][16];
+        size_t n_foreign = 0u;
+        nvs_iterator_t it = NULL;
+        esp_err_t it_err = nvs_entry_find("nvs", NULL, NVS_TYPE_ANY, &it);
+        while (it_err == ESP_OK) {
+            nvs_entry_info_t info;
+            if (nvs_entry_info(it, &info) == ESP_OK &&
+                !board_store_nvs_namespace_preserved(info.namespace_name)) {
+                bool dup = false;
+                for (size_t i = 0u; i < n_foreign; i++) {
+                    if (strcmp(foreign[i], info.namespace_name) == 0) {
+                        dup = true;
+                        break;
+                    }
+                }
+                if (!dup && n_foreign < 32u) {
+                    strlcpy(foreign[n_foreign], info.namespace_name,
+                            sizeof(foreign[n_foreign]));
+                    n_foreign++;
+                }
+            }
+            it_err = nvs_entry_next(&it);
+        }
+        nvs_release_iterator(it);
+        if (n_foreign == 0u) break;
+
+        unsigned pass_reclaimed = 0u;
+        for (size_t i = 0u; i < n_foreign; i++) {
+            nvs_handle_t h;
+            if (nvs_open(foreign[i], NVS_READWRITE, &h) == ESP_OK) {
+                if (nvs_erase_all(h) == ESP_OK && nvs_commit(h) == ESP_OK) {
+                    pass_reclaimed++;
+                    reclaimed_ns++;
+                }
+                nvs_close(h);
+            }
+        }
+        if (pass_reclaimed == 0u) break;
+    }
+
+    nvs_stats_t after = {0};
+    (void)nvs_get_stats("nvs", &after);
+    ESP_LOGW(TAG,
+             "Default NVS starved (%u/%u free=%u ns=%u): reclaimed %u foreign namespaces -> free=%u",
+             (unsigned)before.used_entries, (unsigned)before.total_entries,
+             (unsigned)before.free_entries, (unsigned)before.namespace_count,
+             reclaimed_ns, (unsigned)after.free_entries);
+}
+#endif
+
 /* Start the NVS worker and its queue (idempotent until deinit). */
 bool board_store_init(void)
 {
+#ifdef ESP_PLATFORM
+    static bool s_nvs_checked;
+    if (!s_nvs_checked) {
+        s_nvs_checked = true;
+        board_store_reclaim_nvs_if_starved();
+    }
+#endif
     if (s_store_lock == NULL) {
         s_store_lock = xSemaphoreCreateMutexStatic(&s_store_lock_storage);
         if (s_store_lock == NULL) return false;

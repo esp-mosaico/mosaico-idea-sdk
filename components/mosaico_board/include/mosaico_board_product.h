@@ -368,7 +368,35 @@ bool mosaico_board_product_post_sense(mosaico_sense_evt_t evt);
  *         open network); ESP_ERR_INVALID_STATE while the network owner is not
  *         ready or another setup or change is in progress.
  */
+typedef enum {
+    MOSAICO_BOARD_WIFI_CHANGE_NONE = 0,
+    MOSAICO_BOARD_WIFI_CHANGE_CONNECTED = 1,
+    MOSAICO_BOARD_WIFI_CHANGE_CONNECTED_UNSAVED = 2,
+    MOSAICO_BOARD_WIFI_CHANGE_FAILED = 3,
+    MOSAICO_BOARD_WIFI_CHANGE_BUSY = 4,
+} mosaico_board_wifi_change_status_t;
+
 esp_err_t mosaico_board_network_connect_request(const char *ssid, const char *password);
+
+/**
+ * True if `ssid` is present in Vibe Mode's shared remembered Wi-Fi profiles
+ * (any task). Safe to call from UI render/input tasks.
+ */
+bool mosaico_board_network_is_remembered(const char *ssid);
+
+/**
+ * Read the latest completed station credential change outcome (any task,
+ * lock-free). `out_seq` increments on every completed or rejected request.
+ */
+bool mosaico_board_network_change_snapshot(
+    uint32_t *out_seq, mosaico_board_wifi_change_status_t *out_status);
+
+/**
+ * Forget saved Wi-Fi credentials in both Vibe Mode shared `sysmeta` (only
+ * Wi-Fi keys; custom shared keys and preferences stay intact) and local NVS,
+ * and disconnect the station (any task).
+ */
+esp_err_t mosaico_board_network_forget(void);
 
 /**
  * Copy the station scan cache (any task), in SSID order. secured is false for

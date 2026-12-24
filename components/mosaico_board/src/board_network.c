@@ -47,6 +47,10 @@
 #include "esp_timer.h"
 #include "esp_wifi.h"
 #include "esp_wifi_default.h"
+#ifdef ESP_PLATFORM
+#include "nvs.h"
+#include "nvs_flash.h"
+#endif
 #include "dhcpserver/dhcpserver.h"
 #include "dhcpserver/dhcpserver_options.h"
 #include "lwip/inet.h"
@@ -253,8 +257,17 @@ static int64_t s_user_scan_deadline_us;
 static int64_t s_user_scan_retry_due_us;
 static board_wifi_profile_t s_remembered[BOARD_WIFI_REMEMBERED_MAX];
 static size_t s_remembered_count;
+static portMUX_TYPE s_remembered_lock = portMUX_INITIALIZER_UNLOCKED;
 static uint32_t s_attempted_mask;
 static uint8_t s_reconnect_failures;
+static _Atomic uint32_t s_wifi_change_seq;
+static _Atomic uint8_t s_wifi_change_status;
+/* True once default nvs.net80211 rejects a flash write for lack of space;
+ * Wi-Fi driver config runs in RAM while Vibe Mode's shared sysmeta remains
+ * the durable credential store. */
+static bool s_wifi_nvs_degraded;
+static bool s_prov_use_ram;
+static bool s_station_change_ram;
 
 typedef struct {
     char reason[STATION_REASSOCIATE_REASON_BYTES];
@@ -648,7 +661,42 @@ static int remembered_find(const char *ssid)
 
 bool board_network_is_remembered_ssid(const char *ssid)
 {
-    return remembered_find(ssid) >= 0;
+    if (ssid == NULL || ssid[0] == '\0') return false;
+    bool found = false;
+    portENTER_CRITICAL(&s_remembered_lock);
+    found = remembered_find(ssid) >= 0;
+    portEXIT_CRITICAL(&s_remembered_lock);
+    return found;
+}
+
+bool mosaico_board_network_is_remembered(const char *ssid)
+{
+    return board_network_is_remembered_ssid(ssid);
+}
+
+bool mosaico_board_network_change_snapshot(
+    uint32_t *out_seq, mosaico_board_wifi_change_status_t *out_status)
+{
+    if (out_seq != NULL) {
+        *out_seq = atomic_load_explicit(&s_wifi_change_seq, memory_order_acquire);
+    }
+    if (out_status != NULL) {
+        *out_status = (mosaico_board_wifi_change_status_t)
+            atomic_load_explicit(&s_wifi_change_status, memory_order_acquire);
+    }
+    return board_network_ready();
+}
+
+esp_err_t mosaico_board_network_forget(void)
+{
+    if (!board_network_ready() ||
+        atomic_load_explicit(&s_shutting_down, memory_order_acquire)) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    esp_err_t err = esp_event_post(BOARD_NETWORK_EVENTS,
+                                   BOARD_NETWORK_EVENT_FORGET,
+                                   NULL, 0, 0);
+    return err == ESP_OK ? ESP_OK : ESP_ERR_INVALID_STATE;
 }
 
 static void remembered_promote(const char *ssid, const char *password)
@@ -657,6 +705,7 @@ static void remembered_promote(const char *ssid, const char *password)
     board_wifi_profile_t item = {0};
     strlcpy(item.ssid, ssid, sizeof(item.ssid));
     strlcpy(item.password, password ? password : "", sizeof(item.password));
+    portENTER_CRITICAL(&s_remembered_lock);
     const int existing = remembered_find(ssid);
     const size_t last = existing >= 0
                             ? (size_t)existing
@@ -670,6 +719,7 @@ static void remembered_promote(const char *ssid, const char *password)
     if (existing < 0 && s_remembered_count < BOARD_WIFI_REMEMBERED_MAX) {
         s_remembered_count++;
     }
+    portEXIT_CRITICAL(&s_remembered_lock);
 }
 
 static bool remembered_select_next(board_wifi_profile_t *out)
@@ -712,6 +762,66 @@ static bool remembered_select_next(board_wifi_profile_t *out)
     return false;
 }
 
+static bool wifi_is_nvs_space_err(esp_err_t err)
+{
+    return err == ESP_ERR_NVS_NOT_ENOUGH_SPACE ||
+           err == ESP_ERR_NVS_NO_FREE_PAGES;
+}
+
+static esp_err_t wifi_select_sta_storage(bool ram)
+{
+    return esp_wifi_set_storage((ram || s_wifi_nvs_degraded)
+                                    ? WIFI_STORAGE_RAM
+                                    : WIFI_STORAGE_FLASH);
+}
+
+static esp_err_t wifi_apply_sta_config(const wifi_config_t *cfg,
+                                       bool persist_flash)
+{
+    wifi_config_t copy = *cfg;
+    esp_err_t err = wifi_select_sta_storage(!persist_flash);
+    if (err == ESP_OK) {
+        err = esp_wifi_set_config(WIFI_IF_STA, &copy);
+    }
+    if (persist_flash && !s_wifi_nvs_degraded && wifi_is_nvs_space_err(err)) {
+        ESP_LOGW(TAG,
+                 "Default Wi-Fi NVS full (%s); using RAM + Vibe shared sysmeta",
+                 esp_err_to_name(err));
+        s_wifi_nvs_degraded = true;
+        err = esp_wifi_set_storage(WIFI_STORAGE_RAM);
+        if (err == ESP_OK) {
+            /* Invalidate any partial RAM/PMK state left by the failed flash
+             * write so libnet80211 recomputes the WPA2/WPA3 PMK cleanly. */
+            wifi_config_t blank = {0};
+            (void)esp_wifi_set_config(WIFI_IF_STA, &blank);
+            copy = *cfg;
+            err = esp_wifi_set_config(WIFI_IF_STA, &copy);
+        }
+    }
+    secure_zero(&copy, sizeof(copy));
+    return err;
+}
+
+static void wifi_restore_remembered_to_ram_if_needed(void)
+{
+    if (!s_wifi_nvs_degraded || s_remembered_count == 0u) return;
+    wifi_config_t cur = {0};
+    const bool have_cur = esp_wifi_get_config(WIFI_IF_STA, &cur) == ESP_OK &&
+                          strnlen((const char *)cur.sta.ssid,
+                                  sizeof(cur.sta.ssid)) > 0u;
+    secure_zero(&cur, sizeof(cur));
+    if (have_cur) return;
+
+    wifi_config_t cfg = {0};
+    memcpy(cfg.sta.ssid, s_remembered[0].ssid,
+           strnlen(s_remembered[0].ssid, PROV_SSID_MAX));
+    memcpy(cfg.sta.password, s_remembered[0].password,
+           strnlen(s_remembered[0].password, PROV_PASSWORD_MAX));
+    cfg.sta.failure_retry_cnt = 0;
+    (void)wifi_apply_sta_config(&cfg, false);
+    secure_zero(&cfg, sizeof(cfg));
+}
+
 static void station_try_auto_switch_profile(void)
 {
     if (s_remembered_count <= 1u || s_reconnect_failures < 2u) return;
@@ -724,7 +834,7 @@ static void station_try_auto_switch_profile(void)
     memcpy(cfg.sta.password, fallback.password,
            strnlen(fallback.password, PROV_PASSWORD_MAX));
     cfg.sta.failure_retry_cnt = 0;
-    if (esp_wifi_set_config(WIFI_IF_STA, &cfg) == ESP_OK) {
+    if (wifi_apply_sta_config(&cfg, true) == ESP_OK) {
         s_reconnect_failures = 0;
         s_station_reconnect_delay_us = STATION_RECONNECT_INITIAL_US;
         board_network_state_set(MOSAICO_BOARD_NETWORK_CONNECTING,
@@ -1088,6 +1198,7 @@ static void handle_provision_cleanup_done(void)
                 result.reason == PROV_CLEANUP_SUCCESS) &&
                s_credentials_validated && board_network_has_credentials() &&
                !board_network_is_online()) {
+        wifi_restore_remembered_to_ram_if_needed();
         esp_err_t err = esp_wifi_connect();
         if (err != ESP_OK) {
             ESP_LOGW(TAG, "Stored Wi-Fi reconnect after setup cleanup failed: %s",
@@ -1486,7 +1597,7 @@ static esp_err_t restore_station_after_session(void)
         board_prov_dns_stop();
         s_captive_configured = false;
         esp_err_t err = esp_wifi_set_mode(WIFI_MODE_STA);
-        if (err == ESP_OK) err = esp_wifi_set_storage(WIFI_STORAGE_FLASH);
+        if (err == ESP_OK) err = wifi_select_sta_storage(false);
         if (err == ESP_OK) {
             s_session_radio_active = false;
             s_session_radio_is_portal = false;
@@ -1503,8 +1614,9 @@ static esp_err_t restore_station_after_session(void)
 
     esp_err_t err = esp_wifi_stop();
     if (err == ESP_ERR_WIFI_NOT_STARTED) err = ESP_OK;
-    if (err == ESP_OK) err = esp_wifi_set_storage(WIFI_STORAGE_FLASH);
+    if (err == ESP_OK) err = wifi_select_sta_storage(false);
     if (err == ESP_OK) err = esp_wifi_set_mode(WIFI_MODE_STA);
+    if (err == ESP_OK) wifi_restore_remembered_to_ram_if_needed();
     if (err == ESP_OK) err = esp_wifi_start();
     if (err == ESP_OK) {
         /* Session ownership of the radio ends only with a restored station;
@@ -1770,8 +1882,19 @@ static void start_provisioning_ap(void)
      * can publish AP_START before the first usable beacon is configured. */
     esp_err_t err = esp_wifi_stop();
     if (err == ESP_ERR_WIFI_NOT_STARTED) err = ESP_OK;
+    if (err == ESP_OK) err = wifi_select_sta_storage(false);
     if (err == ESP_OK) err = esp_wifi_set_mode(WIFI_MODE_AP);
-    if (err == ESP_OK) err = esp_wifi_set_config(WIFI_IF_AP, &ap_config);
+    if (err == ESP_OK) {
+        err = esp_wifi_set_config(WIFI_IF_AP, &ap_config);
+        if (!s_wifi_nvs_degraded && wifi_is_nvs_space_err(err)) {
+            ESP_LOGW(TAG,
+                     "Default Wi-Fi NVS full on SoftAP (%s); using RAM + Vibe shared sysmeta",
+                     esp_err_to_name(err));
+            s_wifi_nvs_degraded = true;
+            err = esp_wifi_set_storage(WIFI_STORAGE_RAM);
+            if (err == ESP_OK) err = esp_wifi_set_config(WIFI_IF_AP, &ap_config);
+        }
+    }
     if (err == ESP_OK) err = esp_wifi_start();
     if (err != ESP_OK) {
         provision_fail(PORTAL_ERROR_INTERNAL, "SoftAP start failed");
@@ -1971,7 +2094,7 @@ static void apply_pending_credentials(void)
     memcpy(pending_ssid, s_pending_request.ssid,
            s_pending_request.ssid_len);
     wifi_mode_t mode = WIFI_MODE_NULL;
-    esp_err_t err = esp_wifi_set_storage(WIFI_STORAGE_FLASH);
+    esp_err_t err = wifi_select_sta_storage(s_prov_use_ram);
     if (err == ESP_OK) err = esp_wifi_get_mode(&mode);
     if (err == ESP_OK && mode != WIFI_MODE_STA) {
         /* The HTTP response has already drained during ACK_HOLD. Switch to a
@@ -1981,7 +2104,7 @@ static void apply_pending_credentials(void)
         err = esp_wifi_set_mode(WIFI_MODE_STA);
     }
     if (err == ESP_OK) {
-        err = esp_wifi_set_config(WIFI_IF_STA, &config);
+        err = wifi_apply_sta_config(&config, !s_prov_use_ram);
     }
     secure_zero(&config, sizeof(config));
     if ((err == ESP_ERR_WIFI_STATE || err == ESP_ERR_WIFI_NOT_STARTED) &&
@@ -2074,11 +2197,14 @@ static void request_station_disconnect(void)
 static void begin_pending_connection(void)
 {
     /* Invalid credentials must never survive a reboot as a completed setup.
-     * Commit this marker before esp_wifi_set_config() can update Wi-Fi flash. */
-    if (!board_store_set_provisioned(false)) {
-        provision_fail(PORTAL_ERROR_STORAGE,
-                       "Could not persist Wi-Fi verification state");
-        return;
+     * Clear the local provisioned marker before touching Wi-Fi flash; if local
+     * NVS is full/unavailable, stage candidate credentials in RAM only and
+     * persist to Vibe shared sysmeta after GOT_IP verifies them. */
+    s_prov_use_ram = s_wifi_nvs_degraded;
+    if (!s_prov_use_ram && !board_store_set_provisioned(false)) {
+        ESP_LOGW(TAG,
+                 "Local NVS unavailable for provisioning marker; staging credentials in RAM");
+        s_prov_use_ram = true;
     }
     s_credentials_validated = false;
     board_post_prov_step(2, NULL);
@@ -2133,16 +2259,18 @@ static void handle_credentials(const provision_request_t *request)
 
 static bool station_read_current(board_station_credentials_t *out);
 
-static void station_sync_shared_wifi(void)
+static bool station_sync_shared_wifi(void)
 {
+    bool saved = false;
     board_station_credentials_t current = {0};
     if (station_read_current(&current) && current.ssid[0] != '\0') {
         remembered_promote(current.ssid, current.password);
         s_attempted_mask = 1u;
         s_reconnect_failures = 0;
-        (void)board_store_write_shared_wifi(current.ssid, current.password);
+        saved = board_store_write_shared_wifi(current.ssid, current.password);
     }
     secure_zero(&current, sizeof(current));
+    return saved;
 }
 
 static esp_err_t station_reconcile_shared_wifi(wifi_config_t *stored)
@@ -2167,12 +2295,17 @@ static esp_err_t station_reconcile_shared_wifi(wifi_config_t *stored)
             cur_pass_len == shared_pass_len &&
             memcmp(stored->sta.ssid, shared_ssid, shared_ssid_len) == 0 &&
             memcmp(stored->sta.password, shared_password, shared_pass_len) == 0;
-        if (!same_config) {
+        if (!same_config || s_wifi_nvs_degraded) {
             memset(stored, 0, sizeof(*stored));
             memcpy(stored->sta.ssid, shared_ssid, shared_ssid_len);
             memcpy(stored->sta.password, shared_password, shared_pass_len);
             stored->sta.failure_retry_cnt = 0;
-            err = esp_wifi_set_config(WIFI_IF_STA, stored);
+            if (s_wifi_nvs_degraded) {
+                wifi_config_t blank = {0};
+                (void)esp_wifi_set_storage(WIFI_STORAGE_RAM);
+                (void)esp_wifi_set_config(WIFI_IF_STA, &blank);
+            }
+            err = wifi_apply_sta_config(stored, true);
         }
         if (err == ESP_OK && !board_store_get_provisioned()) {
             (void)board_store_set_provisioned(true);
@@ -2181,10 +2314,10 @@ static esp_err_t station_reconcile_shared_wifi(wifi_config_t *stored)
                strnlen((const char *)stored->sta.ssid, sizeof(stored->sta.ssid)) > 0) {
         if (board_store_shared_wifi_was_synced()) {
             memset(stored, 0, sizeof(*stored));
-            (void)esp_wifi_set_config(WIFI_IF_STA, stored);
+            (void)wifi_apply_sta_config(stored, true);
             (void)board_store_set_provisioned(false);
         } else {
-            station_sync_shared_wifi();
+            (void)station_sync_shared_wifi();
         }
     }
     return err;
@@ -2192,11 +2325,25 @@ static esp_err_t station_reconcile_shared_wifi(wifi_config_t *stored)
 
 static void complete_provisioning(void)
 {
-    if (!board_store_set_provisioned(true)) {
+    const bool shared_saved = station_sync_shared_wifi();
+    if (s_prov_use_ram && !s_wifi_nvs_degraded) {
+        wifi_config_t current = {0};
+        if (esp_wifi_get_config(WIFI_IF_STA, &current) == ESP_OK &&
+            strnlen((const char *)current.sta.ssid, sizeof(current.sta.ssid)) > 0u) {
+            (void)wifi_apply_sta_config(&current, true);
+        }
+        secure_zero(&current, sizeof(current));
+    }
+    const bool local_saved = board_store_set_provisioned(true);
+    if (!local_saved && !shared_saved) {
         provision_fail(PORTAL_ERROR_STORAGE, "Could not persist Wi-Fi success state");
         return;
     }
-    station_sync_shared_wifi();
+    if (!local_saved) {
+        ESP_LOGW(TAG,
+                 "Local NVS unavailable; verified Wi-Fi persisted to Vibe shared sysmeta");
+    }
+    s_prov_use_ram = false;
     s_credentials_validated = true;
     s_prov_action_due_us = 0;
     s_connect_attempts = 0;
@@ -2236,8 +2383,8 @@ static bool station_read_current(board_station_credentials_t *out)
 
 static bool station_use_ram_storage(bool ram)
 {
-    const esp_err_t err = esp_wifi_set_storage(ram ? WIFI_STORAGE_RAM
-                                                   : WIFI_STORAGE_FLASH);
+    s_station_change_ram = ram;
+    const esp_err_t err = wifi_select_sta_storage(ram);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "Wi-Fi %s storage could not be selected: %s",
                  ram ? "RAM" : "flash", esp_err_to_name(err));
@@ -2270,12 +2417,20 @@ static board_station_apply_t station_apply(const board_station_credentials_t *cr
            strnlen(credentials->password, BOARD_STATION_PASSWORD_MAX));
     /* The station change retries once itself, as provisioning does. */
     config.sta.failure_retry_cnt = 0;
-    const esp_err_t err = esp_wifi_set_config(WIFI_IF_STA, &config);
+    const bool want_persist = !s_station_change_ram;
+    const esp_err_t err = wifi_apply_sta_config(&config, want_persist);
     secure_zero(&config, sizeof(config));
     if (err == ESP_ERR_WIFI_STATE) return BOARD_STATION_APPLY_BUSY;
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "Wi-Fi configuration rejected: %s", esp_err_to_name(err));
         return BOARD_STATION_APPLY_FAILED;
+    }
+    if (want_persist && s_wifi_nvs_degraded && board_network_is_online()) {
+        if (!board_store_write_shared_wifi(credentials->ssid, credentials->password)) {
+            ESP_LOGE(TAG, "Wi-Fi persistence failed in both local NVS and Vibe sysmeta");
+            return BOARD_STATION_APPLY_FAILED;
+        }
+        remembered_promote(credentials->ssid, credentials->password);
     }
     return BOARD_STATION_APPLY_OK;
 }
@@ -2325,7 +2480,56 @@ static void station_report(mosaico_wifi_change_result_t result)
     if (!board_station_change_active(&s_station_change)) {
         atomic_store_explicit(&s_sta_change_active, false, memory_order_release);
     }
+    mosaico_board_wifi_change_status_t pub = MOSAICO_BOARD_WIFI_CHANGE_FAILED;
+    switch (result) {
+    case MOSAICO_WIFI_CHANGE_CONNECTED:
+        pub = MOSAICO_BOARD_WIFI_CHANGE_CONNECTED;
+        break;
+    case MOSAICO_WIFI_CHANGE_CONNECTED_UNSAVED:
+        pub = MOSAICO_BOARD_WIFI_CHANGE_CONNECTED_UNSAVED;
+        break;
+    case MOSAICO_WIFI_CHANGE_BUSY:
+        pub = MOSAICO_BOARD_WIFI_CHANGE_BUSY;
+        break;
+    case MOSAICO_WIFI_CHANGE_FAILED:
+    default:
+        pub = MOSAICO_BOARD_WIFI_CHANGE_FAILED;
+        break;
+    }
+    atomic_store_explicit(&s_wifi_change_status, (uint8_t)pub, memory_order_release);
+    atomic_fetch_add_explicit(&s_wifi_change_seq, 1u, memory_order_acq_rel);
     board_post_wifi_change((uint8_t)result);
+}
+
+static void handle_network_forget(void)
+{
+    if (s_prov_phase != PROV_PHASE_IDLE || s_session_radio_active ||
+        board_session_ap_owns_radio() ||
+        atomic_load_explicit(&s_cleanup_active, memory_order_acquire)) {
+        return;
+    }
+    board_station_change_abort(&s_station_change, "forget");
+    station_reconnect_reset();
+    user_scan_clear();
+    board_prov_scan_stop();
+    s_credentials_validated = false;
+    portENTER_CRITICAL(&s_remembered_lock);
+    secure_zero(s_remembered, sizeof(s_remembered));
+    s_remembered_count = 0u;
+    portEXIT_CRITICAL(&s_remembered_lock);
+    s_attempted_mask = 0u;
+    s_reconnect_failures = 0u;
+
+    (void)board_store_clear_shared_wifi();
+    (void)board_store_set_provisioned(false);
+
+    wifi_config_t blank = {0};
+    (void)esp_wifi_disconnect();
+    (void)wifi_apply_sta_config(&blank, true);
+    board_network_state_set_credentials(false);
+    public_state_set_online(false);
+    board_network_state_set(MOSAICO_BOARD_NETWORK_OFFLINE, "", NULL, 0);
+    ESP_LOGI(TAG, "Wi-Fi credentials forgotten (local + Vibe shared sysmeta)");
 }
 
 static int64_t station_now_us(void)
@@ -2410,6 +2614,7 @@ static void wifi_event_handler(int32_t event_id, void *event_data)
         } else if (station_reconnect_allowed() &&
             !atomic_load_explicit(&s_station_reconnect_armed,
                                   memory_order_acquire)) {
+            wifi_restore_remembered_to_ram_if_needed();
             esp_err_t err = esp_wifi_connect();
             if (err != ESP_OK) {
                 ESP_LOGW(TAG, "Stored Wi-Fi connection could not start: %s",
@@ -2465,6 +2670,13 @@ static void wifi_event_handler(int32_t event_id, void *event_data)
         } else if (s_prov_phase == PROV_PHASE_IDLE &&
                    s_credentials_validated && board_network_has_credentials()) {
             s_reconnect_failures++;
+            if (s_reconnect_failures <= 3u) {
+                ESP_LOGW(TAG,
+                         "Station disconnected: reason=%u failures=%u degraded=%u",
+                         event ? (unsigned)event->reason : 0u,
+                         (unsigned)s_reconnect_failures,
+                         s_wifi_nvs_degraded ? 1u : 0u);
+            }
             station_try_auto_switch_profile();
             station_reconnect_schedule();
         }
@@ -2789,7 +3001,7 @@ static void network_event_handler(void *arg, esp_event_base_t event_base,
                      * reach NVS. */
                     if (restore_station_after_session() != ESP_OK) {
                         esp_err_t storage_err =
-                            esp_wifi_set_storage(WIFI_STORAGE_FLASH);
+                            wifi_select_sta_storage(false);
                         if (storage_err != ESP_OK) {
                             ESP_LOGE(TAG,
                                      "Session AP storage restore failed: %s",
@@ -2824,6 +3036,8 @@ static void network_event_handler(void *arg, esp_event_base_t event_base,
                 handle_user_scan_request();
             } else if (event_id == BOARD_NETWORK_EVENT_USER_SCAN_TICK) {
                 handle_user_scan_tick();
+            } else if (event_id == BOARD_NETWORK_EVENT_FORGET) {
+                handle_network_forget();
             } else if (event_id == BOARD_NETWORK_EVENT_SCAN_REQUEST) {
                 request_provision_scan();
             } else if (event_id == BOARD_NETWORK_EVENT_POWER_POLICY_CHANGED) {
@@ -2954,6 +3168,16 @@ bool board_network_init(const mosaico_board_portal_config_t *portal)
     s_session_radio_active = false;
     s_session_radio_is_portal = false;
     s_session_radio_generation = MOSAICO_BOARD_NETWORK_SESSION_AP_INVALID;
+    s_wifi_nvs_degraded = false;
+    s_prov_use_ram = false;
+    s_station_change_ram = false;
+    atomic_store_explicit(&s_wifi_change_seq, 0u, memory_order_release);
+    atomic_store_explicit(&s_wifi_change_status, MOSAICO_BOARD_WIFI_CHANGE_NONE,
+                          memory_order_release);
+    portENTER_CRITICAL(&s_remembered_lock);
+    secure_zero(s_remembered, sizeof(s_remembered));
+    s_remembered_count = 0;
+    portEXIT_CRITICAL(&s_remembered_lock);
     board_station_change_init(&s_station_change, &s_station_ops);
     atomic_store_explicit(&s_sta_change_active, false, memory_order_release);
     portal_status_set(PORTAL_STATE_WAITING, NULL);
@@ -2997,7 +3221,23 @@ bool board_network_init(const mosaico_board_portal_config_t *portal)
 
     err = board_network_power_apply();
     if (err != ESP_OK) goto fail;
-    err = esp_wifi_set_storage(WIFI_STORAGE_FLASH);
+#ifdef ESP_PLATFORM
+    {
+        /* ESP-IDF NVS reserves one 126-entry page exclusively for GC. When
+         * default `nvs` has no writable headroom, start Wi-Fi in RAM mode up
+         * front so esp_wifi_set_config() never fails mid-write and corrupts
+         * libnet80211's PMK cache; Vibe Mode's shared `sysmeta` remains durable. */
+        nvs_stats_t nvs_st = {0};
+        if (nvs_get_stats("nvs", &nvs_st) == ESP_OK && nvs_st.free_entries <= 140u) {
+            ESP_LOGW(TAG,
+                     "Default NVS low/full (%u/%u free=%u ns=%u); starting Wi-Fi in RAM + Vibe sysmeta mode",
+                     (unsigned)nvs_st.used_entries, (unsigned)nvs_st.total_entries,
+                     (unsigned)nvs_st.free_entries, (unsigned)nvs_st.namespace_count);
+            s_wifi_nvs_degraded = true;
+        }
+    }
+#endif
+    err = wifi_select_sta_storage(false);
     if (err != ESP_OK) goto fail;
     if (!register_event_handlers()) {
         err = ESP_FAIL;
@@ -3014,6 +3254,14 @@ bool board_network_init(const mosaico_board_portal_config_t *portal)
                                    PROV_WATCHDOG_PERIOD_US);
     if (err != ESP_OK) goto fail;
     err = esp_wifi_set_mode(WIFI_MODE_STA);
+    if (wifi_is_nvs_space_err(err)) {
+        ESP_LOGW(TAG,
+                 "Default Wi-Fi NVS full on mode set (%s); using RAM + Vibe shared sysmeta",
+                 esp_err_to_name(err));
+        s_wifi_nvs_degraded = true;
+        err = esp_wifi_set_storage(WIFI_STORAGE_RAM);
+        if (err == ESP_OK) err = esp_wifi_set_mode(WIFI_MODE_STA);
+    }
     if (err != ESP_OK) goto fail;
 
     wifi_config_t stored = {0};
@@ -3024,7 +3272,9 @@ bool board_network_init(const mosaico_board_portal_config_t *portal)
     bool stored_credentials = strnlen((const char *)stored.sta.ssid,
                                       sizeof(stored.sta.ssid)) > 0;
     board_network_state_set_credentials(stored_credentials);
-    s_credentials_validated = stored_credentials && board_store_get_provisioned();
+    s_credentials_validated = stored_credentials &&
+                              (s_remembered_count > 0u ||
+                               board_store_get_provisioned());
     char stored_ssid[PROV_SSID_MAX + 1] = {0};
     const size_t stored_ssid_len = strnlen((const char *)stored.sta.ssid,
                                            sizeof(stored.sta.ssid));
@@ -3256,6 +3506,16 @@ bool board_network_shutdown(void)
     s_ap_ready = false;
     s_ap_client_connected = false;
     s_credentials_validated = false;
+    s_wifi_nvs_degraded = false;
+    s_prov_use_ram = false;
+    s_station_change_ram = false;
+    atomic_store_explicit(&s_wifi_change_seq, 0u, memory_order_release);
+    atomic_store_explicit(&s_wifi_change_status, MOSAICO_BOARD_WIFI_CHANGE_NONE,
+                          memory_order_release);
+    portENTER_CRITICAL(&s_remembered_lock);
+    secure_zero(s_remembered, sizeof(s_remembered));
+    s_remembered_count = 0;
+    portEXIT_CRITICAL(&s_remembered_lock);
     s_deferred_cancel = false;
     s_captive_configured = false;
     s_ap_ip_be = 0;
