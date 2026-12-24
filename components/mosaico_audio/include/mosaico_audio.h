@@ -14,8 +14,12 @@
 #ifndef __cplusplus
 #include <stdatomic.h>
 #define MOSAICO_AUDIO_ATOMIC_BOOL _Atomic bool
+#define MOSAICO_AUDIO_ATOMIC_I32  _Atomic int32_t
+#define MOSAICO_AUDIO_ATOMIC_U32  _Atomic uint32_t
 #else
 #define MOSAICO_AUDIO_ATOMIC_BOOL bool
+#define MOSAICO_AUDIO_ATOMIC_I32  int32_t
+#define MOSAICO_AUDIO_ATOMIC_U32  uint32_t
 #endif
 
 #ifdef ESP_PLATFORM
@@ -147,6 +151,12 @@ typedef struct mosaico_audio {
     uint32_t rec_cap_samples;
     float rec_play_pos;
     float rec_level;
+    /* Lock-free atomic mirrors for read-only UI getters (updated under lock) */
+    MOSAICO_AUDIO_ATOMIC_BOOL rec_playing_atomic;
+    MOSAICO_AUDIO_ATOMIC_I32  rec_active_slot_atomic;
+    MOSAICO_AUDIO_ATOMIC_U32  rec_len_atomic[MOSAICO_AUDIO_REC_SLOTS];
+    MOSAICO_AUDIO_ATOMIC_U32  rec_play_pos_bits_atomic;
+    MOSAICO_AUDIO_ATOMIC_U32  rec_level_bits_atomic;
     /* Per-instance mic-path 120 Hz 1st-order HPF + smooth soft noise gate */
     float rec_hpf_x1;
     float rec_hpf_y1;

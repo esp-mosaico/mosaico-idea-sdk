@@ -413,10 +413,12 @@ def verification_failures(
     if product_nimble_enabled:
         required.update(PRODUCT_NIMBLE_REQUIRED)
         required.pop("CONFIG_BT_NIMBLE_HOST_TASK_STACK_SIZE", None)
+        required.pop("CONFIG_BT_NIMBLE_MAX_CCCDS", None)
         forbidden.difference_update(PRODUCT_NIMBLE_REQUIRED)
         forbidden.update(PRODUCT_NIMBLE_FORBIDDEN)
         if product_hogp_enabled:
             required.update(PRODUCT_HOGP_REQUIRED)
+            required.pop("CONFIG_BT_NIMBLE_MAX_CCCDS", None)
             forbidden.difference_update(PRODUCT_HOGP_REQUIRED)
             forbidden.update(PRODUCT_HOGP_FORBIDDEN)
     if product_nimble_enabled:
@@ -459,6 +461,20 @@ def verification_failures(
             failures.append(
                 "CONFIG_BT_NIMBLE_HOST_TASK_STACK_SIZE: expected one of "
                 f"{allowed}, got {host_stack}"
+            )
+        min_cccds = 3 if product_hogp_enabled else 2
+        raw_cccds = defines.get("CONFIG_BT_NIMBLE_MAX_CCCDS")
+        try:
+            cccds = int(raw_cccds, 0) if raw_cccds is not None else None
+            if cccds is None or not min_cccds <= cccds <= 8:
+                failures.append(
+                    "CONFIG_BT_NIMBLE_MAX_CCCDS: expected an integer in "
+                    f"range {min_cccds}..8, got {raw_cccds or '<undefined>'}"
+                )
+        except ValueError:
+            failures.append(
+                "CONFIG_BT_NIMBLE_MAX_CCCDS: expected an integer in "
+                f"range {min_cccds}..8, got {raw_cccds}"
             )
     quiet_level = defines.get("CONFIG_MOSAICO_WAKE_FOLLOWUP_QUIET_MAX_LEVEL")
     speech_level = defines.get("CONFIG_MOSAICO_WAKE_FOLLOWUP_ABS_LEVEL")

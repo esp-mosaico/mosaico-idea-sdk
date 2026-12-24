@@ -155,6 +155,25 @@ static void test_recorder_and_reentrancy(void)
     mosaico_audio_rec_stop_play(&a);
     assert(!mosaico_audio_rec_is_playing(&a));
 
+    /* Short (<100 ms) recording returns ds == 0 and leaves no dirty RAM ghost */
+    assert(mosaico_audio_rec_start(&a, 1));
+    assert(mosaico_audio_rec_active_slot(&a) == 1);
+    for (int k = 0; k < 3; ++k) mosaico_audio_rec_feed_mic(&a, mic, 320u); /* 60 ms = 960 samples */
+    assert(mosaico_audio_rec_samples(&a, 1) == 960u);
+    assert(mosaico_audio_rec_stop(&a) == 0u);
+    assert(!mosaico_audio_is_recording(&a));
+    assert(mosaico_audio_rec_samples(&a, 1) == 0u);
+    assert(!mosaico_audio_rec_play(&a, 1, MOSAICO_PITCH_NORMAL));
+    assert(mosaico_audio_rec_copy_pcm(&a, 1, copied, 1024u) == 0u);
+
+    /* Exact 100 ms boundary (1600 samples) returns ds == 1 and stays playable */
+    assert(mosaico_audio_rec_start(&a, 1));
+    for (int k = 0; k < 5; ++k) mosaico_audio_rec_feed_mic(&a, mic, 320u); /* 100 ms = 1600 samples */
+    assert(mosaico_audio_rec_stop(&a) == 1u);
+    assert(mosaico_audio_rec_samples(&a, 1) == 1600u);
+    assert(mosaico_audio_rec_play(&a, 1, MOSAICO_PITCH_NORMAL));
+    mosaico_audio_rec_stop_play(&a);
+
     mosaico_audio_deinit(&a);
     mosaico_audio_deinit(&b);
 }

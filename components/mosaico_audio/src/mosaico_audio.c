@@ -13,15 +13,29 @@ static void *audio_psram_alloc(size_t n)
 }
 static void audio_psram_free(void *p) { heap_caps_free(p); }
 #define AUDIO_LOCK(a)    do { if ((a)->lock) (void)xSemaphoreTake((a)->lock, portMAX_DELAY); } while (0)
-#define AUDIO_TRYLOCK(a) ((a)->lock ? (xSemaphoreTake((a)->lock, 0) == pdTRUE) : true)
+#define AUDIO_TRYLOCK_MS(a, ms) ((a)->lock ? (xSemaphoreTake((a)->lock, (pdMS_TO_TICKS(ms) ? pdMS_TO_TICKS(ms) : (TickType_t)1)) == pdTRUE) : true)
 #define AUDIO_UNLOCK(a)  do { if ((a)->lock) (void)xSemaphoreGive((a)->lock); } while (0)
 #else
 static void *audio_psram_alloc(size_t n) { return malloc(n); }
 static void audio_psram_free(void *p) { free(p); }
 #define AUDIO_LOCK(a)    ((void)(a))
-#define AUDIO_TRYLOCK(a) (true)
+#define AUDIO_TRYLOCK_MS(a, ms) ((void)(a), (void)(ms), true)
 #define AUDIO_UNLOCK(a)  ((void)(a))
 #endif
+
+static inline uint32_t audio_float_to_u32(float v)
+{
+    uint32_t bits = 0u;
+    memcpy(&bits, &v, sizeof(bits));
+    return bits;
+}
+
+static inline float audio_u32_to_float(uint32_t bits)
+{
+    float v = 0.0f;
+    memcpy(&v, &bits, sizeof(v));
+    return v;
+}
 
 static void rec_mic_dsp_reset(mosaico_audio_t *a)
 {
@@ -71,6 +85,13 @@ void mosaico_audio_init(mosaico_audio_t *a)
     a->noise_master = 1.0f;
     a->rec_active_slot = -1;
     atomic_init(&a->rec_recording_atomic, false);
+    atomic_init(&a->rec_playing_atomic, false);
+    atomic_init(&a->rec_active_slot_atomic, -1);
+    for (int i = 0; i < (int)MOSAICO_AUDIO_REC_SLOTS; ++i) {
+        atomic_init(&a->rec_len_atomic[i], 0u);
+    }
+    atomic_init(&a->rec_play_pos_bits_atomic, audio_float_to_u32(0.0f));
+    atomic_init(&a->rec_level_bits_atomic, audio_float_to_u32(0.0f));
     a->rec_cap_samples = MOSAICO_AUDIO_RATE * 10u; /* 10s * 32 KB/s = 320 KB PSRAM per used slot */
     rec_mic_dsp_reset(a);
 }
@@ -84,10 +105,17 @@ void mosaico_audio_deinit(mosaico_audio_t *a)
     a->rec_recording = false;
     a->rec_playing = false;
     a->rec_active_slot = -1;
+    a->rec_play_pos = 0.0f;
+    a->rec_level = 0.0f;
+    atomic_store_explicit(&a->rec_playing_atomic, false, memory_order_release);
+    atomic_store_explicit(&a->rec_active_slot_atomic, -1, memory_order_release);
+    atomic_store_explicit(&a->rec_play_pos_bits_atomic, audio_float_to_u32(0.0f), memory_order_release);
+    atomic_store_explicit(&a->rec_level_bits_atomic, audio_float_to_u32(0.0f), memory_order_release);
     for (int i = 0; i < (int)MOSAICO_AUDIO_REC_SLOTS; ++i) {
         to_free[i] = a->rec_buf[i];
         a->rec_buf[i] = NULL;
         a->rec_len[i] = 0u;
+        atomic_store_explicit(&a->rec_len_atomic[i], 0u, memory_order_release);
     }
     int16_t *stream_to_free = a->stream_buf;
     a->stream_buf = NULL;
@@ -247,8 +275,12 @@ bool mosaico_audio_rec_start(mosaico_audio_t *a, int slot)
     a->rec_active_slot = (int8_t)slot;
     rec_mic_dsp_reset(a);
     a->rec_recording = true;
-    atomic_store_explicit(&a->rec_recording_atomic, true, memory_order_release);
     a->rec_level = 0.0f;
+    atomic_store_explicit(&a->rec_playing_atomic, false, memory_order_release);
+    atomic_store_explicit(&a->rec_len_atomic[slot], 0u, memory_order_release);
+    atomic_store_explicit(&a->rec_active_slot_atomic, (int32_t)slot, memory_order_release);
+    atomic_store_explicit(&a->rec_level_bits_atomic, audio_float_to_u32(0.0f), memory_order_release);
+    atomic_store_explicit(&a->rec_recording_atomic, true, memory_order_release);
     AUDIO_UNLOCK(a);
 
     if (fresh) audio_psram_free(fresh);
@@ -260,11 +292,18 @@ uint32_t mosaico_audio_rec_stop(mosaico_audio_t *a)
     if (!a) return 0u;
     atomic_store_explicit(&a->rec_recording_atomic, false, memory_order_release);
     AUDIO_LOCK(a);
+    const bool was_recording = a->rec_recording;
     a->rec_recording = false;
     int slot = a->rec_active_slot;
-    uint32_t ds = (slot >= 0 && slot < (int)MOSAICO_AUDIO_REC_SLOTS)
-        ? ((a->rec_len[slot] * 10u) / MOSAICO_AUDIO_RATE)
-        : 0u;
+    uint32_t ds = 0u;
+    if (slot >= 0 && slot < (int)MOSAICO_AUDIO_REC_SLOTS) {
+        ds = (a->rec_len[slot] * 10u) / MOSAICO_AUDIO_RATE;
+        /* Discard sub-100 ms recordings cleanly so no dirty RAM ghost stays behind. */
+        if (was_recording && ds == 0u && a->rec_len[slot] > 0u) {
+            a->rec_len[slot] = 0u;
+            atomic_store_explicit(&a->rec_len_atomic[slot], 0u, memory_order_release);
+        }
+    }
     AUDIO_UNLOCK(a);
     return ds;
 }
@@ -278,46 +317,33 @@ bool mosaico_audio_is_recording(const mosaico_audio_t *a)
 bool mosaico_audio_rec_is_playing(mosaico_audio_t *a)
 {
     if (!a) return false;
-    AUDIO_LOCK(a);
-    bool p = a->rec_playing;
-    AUDIO_UNLOCK(a);
-    return p;
+    return atomic_load_explicit(&a->rec_playing_atomic, memory_order_acquire);
 }
 
 int mosaico_audio_rec_active_slot(mosaico_audio_t *a)
 {
     if (!a) return -1;
-    AUDIO_LOCK(a);
-    int s = (int)a->rec_active_slot;
-    AUDIO_UNLOCK(a);
-    return s;
+    return (int)atomic_load_explicit(&a->rec_active_slot_atomic, memory_order_acquire);
 }
 
 uint32_t mosaico_audio_rec_samples(mosaico_audio_t *a, int slot)
 {
     if (!a || slot < 0 || slot >= (int)MOSAICO_AUDIO_REC_SLOTS) return 0u;
-    AUDIO_LOCK(a);
-    uint32_t n = a->rec_len[slot];
-    AUDIO_UNLOCK(a);
-    return n;
+    return atomic_load_explicit(&a->rec_len_atomic[slot], memory_order_acquire);
 }
 
 float mosaico_audio_rec_play_pos(mosaico_audio_t *a)
 {
     if (!a) return 0.0f;
-    AUDIO_LOCK(a);
-    float pos = a->rec_play_pos;
-    AUDIO_UNLOCK(a);
-    return pos;
+    return audio_u32_to_float(
+        atomic_load_explicit(&a->rec_play_pos_bits_atomic, memory_order_acquire));
 }
 
 float mosaico_audio_rec_level(mosaico_audio_t *a)
 {
     if (!a) return 0.0f;
-    AUDIO_LOCK(a);
-    float lv = a->rec_level;
-    AUDIO_UNLOCK(a);
-    return lv;
+    return audio_u32_to_float(
+        atomic_load_explicit(&a->rec_level_bits_atomic, memory_order_acquire));
 }
 
 float mosaico_audio_rec_play_level(mosaico_audio_t *a, int slot)
@@ -347,9 +373,10 @@ float mosaico_audio_rec_play_level(mosaico_audio_t *a, int slot)
 void mosaico_audio_rec_feed_mic(mosaico_audio_t *a, const int16_t *pcm, size_t count)
 {
     if (!a || !pcm || count == 0u) return;
-    /* Lock-free fast-path: mic_tap_cb runs on high-priority AFE task and MUST NEVER block */
+    /* Lock-free fast-path when idle; bounded 5 ms lock wait while recording so
+     * brief render/UI contention never silently drops a 20 ms mic frame. */
     if (!atomic_load_explicit(&a->rec_recording_atomic, memory_order_acquire)) return;
-    if (!AUDIO_TRYLOCK(a)) return;
+    if (!AUDIO_TRYLOCK_MS(a, 5)) return;
     if (!a->rec_recording) {
         AUDIO_UNLOCK(a);
         return;
@@ -391,6 +418,10 @@ void mosaico_audio_rec_feed_mic(mosaico_audio_t *a, const int16_t *pcm, size_t c
     }
     a->rec_len[slot] = len;
     a->rec_level = mosaico_clampf((float)peak * (1.0f / 20000.0f), 0.0f, 1.0f);
+    atomic_store_explicit(&a->rec_len_atomic[slot], len, memory_order_release);
+    atomic_store_explicit(&a->rec_level_bits_atomic,
+                          audio_float_to_u32(a->rec_level),
+                          memory_order_release);
     if (len >= a->rec_cap_samples) {
         a->rec_recording = false;
         atomic_store_explicit(&a->rec_recording_atomic, false, memory_order_release);
@@ -412,6 +443,9 @@ bool mosaico_audio_rec_play(mosaico_audio_t *a, int slot, uint8_t pitch_mode)
     a->rec_pitch_mode = pitch_mode % 3u;
     a->rec_play_pos = 0.0f;
     a->rec_playing = true;
+    atomic_store_explicit(&a->rec_active_slot_atomic, (int32_t)slot, memory_order_release);
+    atomic_store_explicit(&a->rec_play_pos_bits_atomic, audio_float_to_u32(0.0f), memory_order_release);
+    atomic_store_explicit(&a->rec_playing_atomic, true, memory_order_release);
     AUDIO_UNLOCK(a);
     return true;
 }
@@ -423,6 +457,7 @@ void mosaico_audio_rec_stop_play(mosaico_audio_t *a)
     AUDIO_LOCK(a);
     a->rec_playing = false;
     a->rec_recording = false;
+    atomic_store_explicit(&a->rec_playing_atomic, false, memory_order_release);
     AUDIO_UNLOCK(a);
 }
 
@@ -433,9 +468,11 @@ void mosaico_audio_rec_delete(mosaico_audio_t *a, int slot)
     if (a->rec_active_slot == slot) {
         a->rec_playing = false;
         a->rec_recording = false;
+        atomic_store_explicit(&a->rec_playing_atomic, false, memory_order_release);
         atomic_store_explicit(&a->rec_recording_atomic, false, memory_order_release);
     }
     a->rec_len[slot] = 0u;
+    atomic_store_explicit(&a->rec_len_atomic[slot], 0u, memory_order_release);
     AUDIO_UNLOCK(a);
 }
 
@@ -465,6 +502,7 @@ bool mosaico_audio_rec_load_pcm(mosaico_audio_t *a, int slot,
     if (n > a->rec_cap_samples) n = a->rec_cap_samples;
     memcpy(a->rec_buf[slot], pcm, (size_t)n * sizeof(int16_t));
     a->rec_len[slot] = n;
+    atomic_store_explicit(&a->rec_len_atomic[slot], n, memory_order_release);
     AUDIO_UNLOCK(a);
 
     if (fresh) audio_psram_free(fresh);
@@ -917,6 +955,10 @@ bool mosaico_audio_render_frame(mosaico_audio_t *a,
     }
     a->clip_level = (uint16_t)(clip_sum / MOSAICO_AUDIO_FRAME_SAMPLES);
     a->stream_level = (uint16_t)(stream_sum / MOSAICO_AUDIO_FRAME_SAMPLES);
+    atomic_store_explicit(&a->rec_playing_atomic, a->rec_playing, memory_order_release);
+    atomic_store_explicit(&a->rec_play_pos_bits_atomic,
+                          audio_float_to_u32(a->rec_play_pos),
+                          memory_order_release);
     AUDIO_UNLOCK(a);
     return vol > 0.0005f;
 }

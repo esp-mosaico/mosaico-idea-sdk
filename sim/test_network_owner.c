@@ -7,6 +7,7 @@
  * station configuration set while storage is RAM never reaches "flash", which
  * is what a reboot would join. Events the owner posts, and the radio's own,
  * queue until the test pumps them into the owner's handler, in order. */
+#include <arpa/inet.h>
 #include <assert.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -18,6 +19,7 @@
 #include "board_network_internal.h"
 #include "esp_heap_caps.h"
 #include "esp_mac.h"
+#include "esp_random.h"
 #include "esp_timer.h"
 #include "esp_wifi.h"
 #include "freertos/idf_additions.h"
@@ -79,28 +81,32 @@ esp_err_t esp_event_handler_instance_unregister(esp_event_base_t base, int32_t i
   return ESP_OK;
 }
 
-/* Deliver every queued event, including those the delivery posts. */
-static void pump(void) {
-  for (;;) {
-    pthread_mutex_lock(&s_queue_lock);
-    if (s_head == s_tail) { pthread_mutex_unlock(&s_queue_lock); return; }
-    unsigned char data[EVENT_DATA];
-    const esp_event_base_t base = s_queue[s_head % QUEUE].base;
-    const int32_t id = s_queue[s_head % QUEUE].id;
-    const size_t size = s_queue[s_head % QUEUE].size;
-    memcpy(data, s_queue[s_head % QUEUE].data, size);
-    s_head++;
-    pthread_mutex_unlock(&s_queue_lock);
-    if (base == BOARD_NETWORK_EVENTS && id == BOARD_NETWORK_EVENT_CLEANUP_DONE)
-      s_cleanup_done_events++;
-    for (unsigned i = 0; i < HANDLERS; i++) {
-      if (s_handlers[i].handler && s_handlers[i].base == base) {
-        s_in_event_handler = true;
-        s_handlers[i].handler(s_handlers[i].arg, base, id, size ? data : NULL);
-        s_in_event_handler = false;
-      }
+/* Deliver one queued event; returns false when the queue is empty. */
+static bool pump_one(void) {
+  pthread_mutex_lock(&s_queue_lock);
+  if (s_head == s_tail) { pthread_mutex_unlock(&s_queue_lock); return false; }
+  unsigned char data[EVENT_DATA];
+  const esp_event_base_t base = s_queue[s_head % QUEUE].base;
+  const int32_t id = s_queue[s_head % QUEUE].id;
+  const size_t size = s_queue[s_head % QUEUE].size;
+  memcpy(data, s_queue[s_head % QUEUE].data, size);
+  s_head++;
+  pthread_mutex_unlock(&s_queue_lock);
+  if (base == BOARD_NETWORK_EVENTS && id == BOARD_NETWORK_EVENT_CLEANUP_DONE)
+    s_cleanup_done_events++;
+  for (unsigned i = 0; i < HANDLERS; i++) {
+    if (s_handlers[i].handler && s_handlers[i].base == base) {
+      s_in_event_handler = true;
+      s_handlers[i].handler(s_handlers[i].arg, base, id, size ? data : NULL);
+      s_in_event_handler = false;
     }
   }
+  return true;
+}
+
+/* Deliver every queued event, including those the delivery posts. */
+static void pump(void) {
+  while (pump_one()) {}
 }
 
 /* ── Clock and the owner's periodic watchdog ────────────────────── */
@@ -212,7 +218,21 @@ static struct {
   char world_password[65];      /* what "home" accepts */
   unsigned connects, disconnects, fail_connects;
   unsigned fail_connect_not_started;
+  unsigned fail_start_once;
+  int ap_sta_count;
+  bool fail_ap_sta_list;
+  unsigned dhcps_stops, dhcps_starts;
 } W;
+
+static uint32_t s_prng = 0x12345678u;
+uint32_t esp_random(void) {
+  s_prng = s_prng * 1664525u + 1013904223u;
+  return s_prng;
+}
+void esp_fill_random(void *buf, size_t len) {
+  uint8_t *p = buf;
+  for (size_t i = 0; i < len; i++) p[i] = (uint8_t)(esp_random() >> 16);
+}
 
 static struct {
   bool has_entries;
@@ -233,9 +253,20 @@ static void post_disconnected(uint8_t reason) {
 
 esp_err_t esp_wifi_init(const wifi_init_config_t *config) { (void)config; return ESP_OK; }
 esp_err_t esp_wifi_deinit(void) { return ESP_OK; }
-esp_err_t esp_wifi_set_mode(wifi_mode_t mode) { W.mode = mode; return ESP_OK; }
+esp_err_t esp_wifi_set_mode(wifi_mode_t mode) {
+  const wifi_mode_t prev = W.mode;
+  W.mode = mode;
+  if (W.started) {
+    const bool had_ap = prev == WIFI_MODE_AP || prev == WIFI_MODE_APSTA;
+    const bool has_ap = mode == WIFI_MODE_AP || mode == WIFI_MODE_APSTA;
+    if (!had_ap && has_ap) post_wifi(WIFI_EVENT_AP_START, NULL, 0);
+    if (had_ap && !has_ap) post_wifi(WIFI_EVENT_AP_STOP, NULL, 0);
+  }
+  return ESP_OK;
+}
 esp_err_t esp_wifi_get_mode(wifi_mode_t *mode) { *mode = W.mode; return ESP_OK; }
 esp_err_t esp_wifi_start(void) {
+  if (W.fail_start_once) { W.fail_start_once--; return ESP_FAIL; }
   W.started = true;
   if (W.mode == WIFI_MODE_STA || W.mode == WIFI_MODE_APSTA) post_wifi(WIFI_EVENT_STA_START, NULL, 0);
   if (W.mode == WIFI_MODE_AP || W.mode == WIFI_MODE_APSTA) post_wifi(WIFI_EVENT_AP_START, NULL, 0);
@@ -280,6 +311,13 @@ esp_err_t esp_wifi_sta_get_ap_info(wifi_ap_record_t *info) {
   memset(info, 0, sizeof *info);
   memcpy(info->ssid, W.active.sta.ssid, sizeof W.active.sta.ssid);
   info->rssi = -40;
+  return ESP_OK;
+}
+esp_err_t esp_wifi_ap_get_sta_list(wifi_sta_list_t *sta) {
+  if (!sta) return ESP_ERR_INVALID_ARG;
+  if (W.fail_ap_sta_list) return ESP_FAIL;
+  memset(sta, 0, sizeof *sta);
+  sta->num = W.ap_sta_count;
   return ESP_OK;
 }
 esp_err_t esp_wifi_set_ps(wifi_ps_type_t type) { (void)type; return ESP_OK; }
@@ -330,13 +368,17 @@ esp_err_t esp_netif_set_dns_info(esp_netif_t *netif, esp_netif_dns_type_t type,
   (void)netif; (void)type; (void)dns; return ESP_OK;
 }
 esp_err_t esp_netif_str_to_ip4(const char *text, esp_ip4_addr_t *out) {
-  (void)text; out->addr = 0; return ESP_OK;
+  if (!text || !out) return ESP_ERR_INVALID_ARG;
+  struct in_addr addr = {0};
+  if (inet_pton(AF_INET, text, &addr) != 1) return ESP_ERR_INVALID_ARG;
+  out->addr = addr.s_addr;
+  return ESP_OK;
 }
 esp_err_t esp_netif_dhcps_get_status(esp_netif_t *netif, esp_netif_dhcp_status_t *status) {
   (void)netif; *status = ESP_NETIF_DHCP_STARTED; return ESP_OK;
 }
-esp_err_t esp_netif_dhcps_start(esp_netif_t *netif) { (void)netif; return ESP_OK; }
-esp_err_t esp_netif_dhcps_stop(esp_netif_t *netif) { (void)netif; return ESP_OK; }
+esp_err_t esp_netif_dhcps_start(esp_netif_t *netif) { (void)netif; W.dhcps_starts++; return ESP_OK; }
+esp_err_t esp_netif_dhcps_stop(esp_netif_t *netif) { (void)netif; W.dhcps_stops++; return ESP_OK; }
 esp_err_t esp_netif_dhcps_option(esp_netif_t *netif, esp_netif_dhcp_option_mode_t mode,
                                  esp_netif_dhcp_option_id_t id, void *value, uint32_t length) {
   (void)netif; (void)mode; (void)id; (void)value; (void)length; return ESP_OK;
@@ -502,26 +544,6 @@ board_prov_scan_done_t board_prov_scan_done(const wifi_event_sta_scan_done_t *ev
   S.in_progress = false;
   if (++S.generation == 0u) S.generation = 1u;
   return BOARD_PROV_SCAN_FINISHED;
-}
-/* The session snapshot is stubbed; radio ownership still gates requests. */
-static bool s_session_owns_radio;
-bool board_session_ap_is_current(mosaico_board_network_session_ap_t session) { (void)session; return false; }
-bool board_session_ap_owns_radio(void) { return s_session_owns_radio; }
-bool board_session_ap_is_portal(void) { return false; }
-void board_session_ap_copy(mosaico_board_network_session_ap_snapshot_t *out) { memset(out, 0, sizeof *out); }
-void board_session_ap_set_state(mosaico_board_network_session_ap_t session,
-                                mosaico_board_network_session_ap_state_t state,
-                                mosaico_board_network_session_ap_error_t error,
-                                bool clear_passphrase) {
-  (void)session; (void)state; (void)error; (void)clear_passphrase;
-}
-void board_session_ap_set_ready(void) {}
-void board_session_ap_set_client_count(uint8_t client_count) { (void)client_count; }
-void board_session_ap_reset(void) { s_session_owns_radio = false; }
-void board_session_ap_preempt_for_shutdown(void) {}
-esp_err_t mosaico_board_network_session_ap_snapshot(mosaico_board_network_session_ap_t session,
-                                                   mosaico_board_network_session_ap_snapshot_t *out) {
-  (void)session; memset(out, 0, sizeof *out); return ESP_ERR_NOT_FOUND;
 }
 
 /* ── Helpers ────────────────────────────────────────────────────── */
@@ -757,11 +779,15 @@ static void test_reassociation_respects_radio_ownership(void) {
   assert(W.disconnects == 1);                /* only the station change */
   radio_answer();
 
-  s_session_owns_radio = true;
+  mosaico_board_network_session_ap_t session = MOSAICO_BOARD_NETWORK_SESSION_AP_INVALID;
+  assert(mosaico_board_network_session_ap_open(&session) == ESP_OK);
   board_network_reassociate("session AP owns radio");
   pump();
+  assert(W.disconnects == 1 && !W.associated && W.mode == WIFI_MODE_AP);
+  assert(mosaico_board_network_session_ap_close(session) == ESP_OK);
+  pump();
+  radio_answer();
   assert(W.disconnects == 1 && W.associated);
-  s_session_owns_radio = false;
 
   board_network_reassociate("shutdown before delivery");
   assert(board_network_shutdown());
@@ -1130,6 +1156,205 @@ static void test_setup_ap_to_sta_waits_for_sta_start(void) {
   assert(B.provisioned && B.prov_step == 3 && portal() == PORTAL_STATE_SUCCESS);
 }
 
+/* Closing a session AP and immediately opening a new one must succeed while
+ * CLOSING is still queued, preserve station-restore intent, transition cleanly
+ * across non-portal <-> portal modes, do one DHCPS cycle per start, and roll
+ * back safely if the superseding OPEN event cannot be queued. */
+static void test_session_ap_closing_handoff_and_single_dhcps_pass(void) {
+  boot("home", "home-password", true);
+  assert(state() == MOSAICO_BOARD_NETWORK_ONLINE);
+
+  /* Fresh non-portal open performs a single DHCPS stop/start pass. */
+  const unsigned stops_before = W.dhcps_stops;
+  const unsigned starts_before = W.dhcps_starts;
+  mosaico_board_network_session_ap_t s1 = MOSAICO_BOARD_NETWORK_SESSION_AP_INVALID;
+  mosaico_board_network_session_ap_snapshot_t snap = {0};
+  assert(mosaico_board_network_session_ap_open(&s1) == ESP_OK);
+  /* Opening while OPENING or READY is still rejected. */
+  mosaico_board_network_session_ap_t dup = MOSAICO_BOARD_NETWORK_SESSION_AP_INVALID;
+  assert(mosaico_board_network_session_ap_open(&dup) == ESP_ERR_INVALID_STATE);
+  pump();
+  assert(W.dhcps_stops == stops_before + 1u);
+  assert(W.dhcps_starts == starts_before + 1u);
+  assert(mosaico_board_network_session_ap_snapshot(s1, &snap) == ESP_OK);
+  assert(snap.state == MOSAICO_BOARD_NETWORK_SESSION_AP_READY);
+  assert(W.mode == WIFI_MODE_AP && W.storage == WIFI_STORAGE_RAM);
+  assert(mosaico_board_network_session_ap_open(&dup) == ESP_ERR_INVALID_STATE);
+  char s1_ssid[sizeof snap.ssid];
+  memcpy(s1_ssid, snap.ssid, sizeof s1_ssid);
+
+  /* Close s1 -> immediately open s2 while s1 is CLOSING (before pump). */
+  assert(mosaico_board_network_session_ap_close(s1) == ESP_OK);
+  assert(mosaico_board_network_session_ap_snapshot(s1, &snap) == ESP_OK);
+  assert(snap.state == MOSAICO_BOARD_NETWORK_SESSION_AP_CLOSING);
+  mosaico_board_network_session_ap_t s2 = MOSAICO_BOARD_NETWORK_SESSION_AP_INVALID;
+  assert(mosaico_board_network_session_ap_open(&s2) == ESP_OK);
+  assert(s2 != s1);
+  assert(mosaico_board_network_session_ap_snapshot(s1, &snap) == ESP_ERR_NOT_FOUND);
+  assert(mosaico_board_network_session_ap_snapshot(s2, &snap) == ESP_OK);
+  assert(snap.state == MOSAICO_BOARD_NETWORK_SESSION_AP_OPENING);
+  const unsigned stops_before_s2 = W.dhcps_stops;
+  const unsigned starts_before_s2 = W.dhcps_starts;
+  pump();
+  assert(W.dhcps_stops == stops_before_s2 + 1u);
+  assert(W.dhcps_starts == starts_before_s2 + 1u);
+  assert(mosaico_board_network_session_ap_snapshot(s2, &snap) == ESP_OK);
+  assert(snap.state == MOSAICO_BOARD_NETWORK_SESSION_AP_READY);
+  assert(strcmp(snap.ssid, s1_ssid) != 0);
+  assert(memcmp(W.ap.ap.ssid, snap.ssid, strlen(snap.ssid)) == 0);
+
+  /* Cross-mode CLOSING handoff: non-portal (s2) -> immediate portal (p1). */
+  assert(mosaico_board_network_session_ap_close(s2) == ESP_OK);
+  mosaico_board_network_session_ap_t p1 = MOSAICO_BOARD_NETWORK_SESSION_AP_INVALID;
+  assert(mosaico_board_network_portal_ap_open(&p1) == ESP_OK);
+  pump();
+  radio_answer();
+  assert(mosaico_board_network_session_ap_snapshot(p1, &snap) == ESP_OK);
+  assert(snap.state == MOSAICO_BOARD_NETWORK_SESSION_AP_READY);
+  assert(W.mode == WIFI_MODE_APSTA && H.running);
+  assert(state() == MOSAICO_BOARD_NETWORK_ONLINE);
+
+  /* Cross-mode CLOSING handoff: portal (p1) -> immediate non-portal (s3). */
+  assert(mosaico_board_network_session_ap_close(p1) == ESP_OK);
+  mosaico_board_network_session_ap_t s3 = MOSAICO_BOARD_NETWORK_SESSION_AP_INVALID;
+  assert(mosaico_board_network_session_ap_open(&s3) == ESP_OK);
+  pump();
+  assert(mosaico_board_network_session_ap_snapshot(s3, &snap) == ESP_OK);
+  assert(snap.state == MOSAICO_BOARD_NETWORK_SESSION_AP_READY);
+  assert(W.mode == WIFI_MODE_AP && !H.running);
+
+  /* Rollback when superseding a CLOSING session fails to post OPEN: s3 stays
+   * CLOSING and its already-queued CLOSE still restores the station cleanly. */
+  assert(mosaico_board_network_session_ap_close(s3) == ESP_OK);
+  fill_event_queue();
+  mosaico_board_network_session_ap_t s4 = MOSAICO_BOARD_NETWORK_SESSION_AP_INVALID;
+  assert(mosaico_board_network_session_ap_open(&s4) == ESP_ERR_TIMEOUT);
+  assert(s4 == MOSAICO_BOARD_NETWORK_SESSION_AP_INVALID);
+  assert(mosaico_board_network_session_ap_snapshot(s3, &snap) == ESP_OK);
+  assert(snap.state == MOSAICO_BOARD_NETWORK_SESSION_AP_CLOSING);
+  pump();
+  radio_answer();
+  assert(mosaico_board_network_session_ap_snapshot(s3, &snap) == ESP_OK);
+  assert(snap.state == MOSAICO_BOARD_NETWORK_SESSION_AP_CLOSED);
+  assert(W.mode == WIFI_MODE_STA && W.storage == WIFI_STORAGE_FLASH);
+  assert(state() == MOSAICO_BOARD_NETWORK_ONLINE);
+
+  /* Stale AP_START race: open s_stale, run ONLY start_session_ap(s_stale) so
+   * its WIFI_EVENT_AP_START sits queued ahead of CLOSE(s_stale) and OPEN(s_next);
+   * s_stale's AP_START must NOT prematurely mark s_next READY before s_next is
+   * actually configured on the radio! */
+  mosaico_board_network_session_ap_t s_stale = MOSAICO_BOARD_NETWORK_SESSION_AP_INVALID;
+  mosaico_board_network_session_ap_t s_next = MOSAICO_BOARD_NETWORK_SESSION_AP_INVALID;
+  assert(mosaico_board_network_session_ap_open(&s_stale) == ESP_OK);
+  assert(pump_one()); /* runs OPEN(s_stale) -> queues WIFI_EVENT_AP_START */
+  assert(mosaico_board_network_session_ap_close(s_stale) == ESP_OK);
+  assert(mosaico_board_network_session_ap_open(&s_next) == ESP_OK);
+  assert(pump_one()); /* delivers stale AP_START from s_stale */
+  assert(mosaico_board_network_session_ap_snapshot(s_next, &snap) == ESP_OK);
+  assert(snap.state == MOSAICO_BOARD_NETWORK_SESSION_AP_OPENING);
+  pump();             /* runs skipped CLOSE(s_stale) -> OPEN(s_next) -> fresh AP_START */
+  assert(mosaico_board_network_session_ap_snapshot(s_next, &snap) == ESP_OK);
+  assert(snap.state == MOSAICO_BOARD_NETWORK_SESSION_AP_READY);
+  assert(memcmp(W.ap.ap.ssid, snap.ssid, strlen(snap.ssid)) == 0);
+  assert(mosaico_board_network_session_ap_close(s_next) == ESP_OK);
+  pump();
+  radio_answer();
+  assert(state() == MOSAICO_BOARD_NETWORK_ONLINE);
+}
+
+/* Non-portal Session AP waits for DHCP IP assignment before raising
+ * client_count, and keeps client_count non-zero while another STA remains. */
+static void test_session_ap_client_count_waits_for_dhcp_and_remaining_sta(void) {
+  boot("home", "home-password", true);
+  mosaico_board_network_session_ap_t session = MOSAICO_BOARD_NETWORK_SESSION_AP_INVALID;
+  mosaico_board_network_session_ap_snapshot_t snap = {0};
+  assert(mosaico_board_network_session_ap_open(&session) == ESP_OK);
+  pump();
+  assert(mosaico_board_network_session_ap_snapshot(session, &snap) == ESP_OK);
+  assert(snap.state == MOSAICO_BOARD_NETWORK_SESSION_AP_READY && snap.client_count == 0);
+
+  /* Raw 802.11 association must NOT prematurely flip client_count. */
+  W.ap_sta_count = 1;
+  wifi_event_ap_staconnected_t joined = { .aid = 1 };
+  post_wifi(WIFI_EVENT_AP_STACONNECTED, &joined, sizeof joined);
+  pump();
+  assert(mosaico_board_network_session_ap_snapshot(session, &snap) == ESP_OK);
+  assert(snap.client_count == 0);
+
+  /* DHCP lease assignment flips client_count to 1. */
+  ip_event_assigned_ip_to_client_t lease = {
+      .esp_netif = &s_ap_netif,
+      .ip = { .addr = 0x0204a8c0 },
+  };
+  assert(esp_event_post(IP_EVENT, IP_EVENT_ASSIGNED_IP_TO_CLIENT,
+                        &lease, sizeof lease, 0) == ESP_OK);
+  pump();
+  assert(mosaico_board_network_session_ap_snapshot(session, &snap) == ESP_OK);
+  assert(snap.client_count == 1);
+
+  /* Disconnect of a second STA while 1 STA remains must NOT zero client_count. */
+  W.ap_sta_count = 1;
+  post_wifi(WIFI_EVENT_AP_STADISCONNECTED, NULL, 0);
+  pump();
+  assert(mosaico_board_network_session_ap_snapshot(session, &snap) == ESP_OK);
+  assert(snap.client_count == 1);
+
+  /* Only when no stations remain does client_count drop to 0. */
+  W.ap_sta_count = 0;
+  post_wifi(WIFI_EVENT_AP_STADISCONNECTED, NULL, 0);
+  pump();
+  assert(mosaico_board_network_session_ap_snapshot(session, &snap) == ESP_OK);
+  assert(snap.client_count == 0);
+
+  assert(mosaico_board_network_session_ap_close(session) == ESP_OK);
+  pump();
+  radio_answer();
+}
+
+/* Non-portal Session AP stops s_httpd to free port 80, restores station_web
+ * on close and on start failure, and shuts down cleanly while active. */
+static void test_session_ap_releases_port80_and_restores_on_failure(void) {
+  H.station_home = "/esp-claw";
+  boot("home", "home-password", true);
+  assert(state() == MOSAICO_BOARD_NETWORK_ONLINE && H.running && H.starts == 1);
+
+  mosaico_board_network_session_ap_t s1 = MOSAICO_BOARD_NETWORK_SESSION_AP_INVALID;
+  mosaico_board_network_session_ap_snapshot_t snap = {0};
+  assert(mosaico_board_network_session_ap_open(&s1) == ESP_OK);
+  pump();
+  assert(mosaico_board_network_session_ap_snapshot(s1, &snap) == ESP_OK);
+  assert(snap.state == MOSAICO_BOARD_NETWORK_SESSION_AP_READY);
+  assert(!H.running && H.stops == 1);
+
+  assert(mosaico_board_network_session_ap_close(s1) == ESP_OK);
+  pump();
+  radio_answer();
+  assert(state() == MOSAICO_BOARD_NETWORK_ONLINE && H.running && H.starts == 2);
+
+  /* Driver failure during non-portal AP start must still restore STA + httpd. */
+  W.fail_start_once = 1;
+  mosaico_board_network_session_ap_t s2 = MOSAICO_BOARD_NETWORK_SESSION_AP_INVALID;
+  assert(mosaico_board_network_session_ap_open(&s2) == ESP_OK);
+  pump();
+  assert(mosaico_board_network_session_ap_snapshot(s2, &snap) == ESP_OK);
+  assert(snap.state == MOSAICO_BOARD_NETWORK_SESSION_AP_FAILED);
+  assert(snap.error == MOSAICO_BOARD_NETWORK_SESSION_AP_ERROR_DRIVER);
+  assert(H.stops == 2 && W.mode == WIFI_MODE_STA && W.storage == WIFI_STORAGE_FLASH);
+  radio_answer();
+  assert(state() == MOSAICO_BOARD_NETWORK_ONLINE && H.running && H.starts == 3);
+
+  /* board_network_shutdown() while Session AP is active preempts & cleans up. */
+  mosaico_board_network_session_ap_t s3 = MOSAICO_BOARD_NETWORK_SESSION_AP_INVALID;
+  assert(mosaico_board_network_session_ap_open(&s3) == ESP_OK);
+  pump();
+  assert(board_network_shutdown());
+  assert(mosaico_board_network_session_ap_snapshot(s3, &snap) == ESP_OK);
+  assert(snap.state == MOSAICO_BOARD_NETWORK_SESSION_AP_PREEMPTED);
+  assert(snap.error == MOSAICO_BOARD_NETWORK_SESSION_AP_ERROR_SHUTDOWN);
+  assert(snap.passphrase[0] == '\0');
+  H.station_home = NULL;
+}
+
 int main(void) {
   test_mdns_name_is_stable_across_networks();
   test_boot_joins_the_verified_network();
@@ -1153,7 +1378,10 @@ int main(void) {
   test_user_scan_during_cleanup_runs_after_cleanup();
   test_station_change_stops_active_scan();
   test_setup_ap_to_sta_waits_for_sta_start();
-  assert(board_network_shutdown());
-  puts("network owner: 21 behavioral tests passed");
+  test_session_ap_closing_handoff_and_single_dhcps_pass();
+  test_session_ap_client_count_waits_for_dhcp_and_remaining_sta();
+  test_session_ap_releases_port80_and_restores_on_failure();
+  assert(!board_network_ready());
+  puts("network owner: 25 behavioral tests passed");
   return 0;
 }

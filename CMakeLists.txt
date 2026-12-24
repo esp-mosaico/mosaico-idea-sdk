@@ -2,7 +2,7 @@
 # Dependency direction: product -> board integration -> shared runtime.
 cmake_minimum_required(VERSION 3.22.1)
 set(MOSAICO_IDEA_SDK_ROOT "${CMAKE_CURRENT_LIST_DIR}")
-set(PROJECT_VER "0.9.1")
+set(PROJECT_VER "0.9.2")
 set(MOSAICO_BUILD_PROFILE "application" CACHE STRING
     "Application firmware")
 string(TOLOWER "${MOSAICO_BUILD_PROFILE}" MOSAICO_BUILD_PROFILE)

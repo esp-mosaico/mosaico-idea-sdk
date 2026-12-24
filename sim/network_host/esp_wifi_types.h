@@ -38,3 +38,6 @@ typedef enum { IP_EVENT_STA_GOT_IP, IP_EVENT_STA_LOST_IP, IP_EVENT_ASSIGNED_IP_T
 typedef struct { uint32_t status; uint8_t number; uint8_t scan_id; } wifi_event_sta_scan_done_t;
 typedef struct { uint8_t ssid[32]; uint8_t ssid_len; uint8_t bssid[6]; uint8_t reason; int8_t rssi; } wifi_event_sta_disconnected_t;
 typedef struct { uint8_t mac[6]; uint8_t aid; } wifi_event_ap_staconnected_t;
+#define ESP_WIFI_MAX_CONN_NUM 10
+typedef struct { uint8_t mac[6]; int8_t rssi; } wifi_sta_info_t;
+typedef struct { wifi_sta_info_t sta[ESP_WIFI_MAX_CONN_NUM]; int num; } wifi_sta_list_t;

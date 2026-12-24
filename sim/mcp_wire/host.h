@@ -38,7 +38,7 @@ enum {
 typedef struct {const char *project_name, *version;} esp_app_desc_t;
 static inline const esp_app_desc_t *esp_app_get_description(void)
 {
-    static const esp_app_desc_t desc = {"esp_mosaico", "0.9.1"};
+    static const esp_app_desc_t desc = {"esp_mosaico", "0.9.2"};
     return &desc;
 }
 static inline void esp_fill_random(void *bytes, size_t size) { memset(bytes, 1, size); }

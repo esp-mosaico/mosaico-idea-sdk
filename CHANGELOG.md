@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+## 0.9.2 — 2026-12-24
+
+Session AP lifecycle hardening, real-time audio lock hygiene, and BLE GATT CCCD headroom verified on ESP32-S31 hardware:
+
+- **Session AP reopen & cross-mode transition safety (`board_session_ap.c`, `board_network.c`, `board_network_internal.h`)**:
+  - Guarded rapid close→reopen transitions across the `CLOSING` state so reopening a private Session AP within ~150 ms after `Done` never leaks or fails against stale netif/AP teardown.
+  - Hardened cross-mode Wi-Fi STA ↔ SoftAP Session AP handoffs (preserving flash credentials and clean station restoration).
+  - Expanded `sim/test_network_owner.c` with Session AP reopen-race and cross-mode regression coverage (plus `sim/network_host/esp_random.h`).
+- **Low-latency audio synthesizer locking (`mosaico_audio.h`, `mosaico_audio.c`, `sim/test_audio.c`)**:
+  - Replaced blocking audio mutex waits on the UI/control path with a bounded 5 ms trylock and lock-free atomic state getters so active audio playback/recording never stalls frame rendering or touch input.
+- **NimBLE multi-CCCD policy (`tools/verify_sdkconfig.py`)**:
+  - Allowed `CONFIG_BT_NIMBLE_MAX_CCCDS` in `2..8` (`3..8` with HOGP) so product BLE 5.0 GATT services with multiple notify/indicate characteristics pass the strict sdkconfig gate.
+
 ## 0.9.1 — 2026-12-24
 
 Wi-Fi provisioning reliability and setup UI polish verified on ESP32-S31 hardware:

@@ -453,6 +453,7 @@ add_executable(mosaico_network_owner_test test_network_owner.c
     ${ROOT}/components/mosaico_board/src/board_network_lease.c
     ${ROOT}/components/mosaico_board/src/board_network_power.c
     ${ROOT}/components/mosaico_board/src/board_network_state.c
+    ${ROOT}/components/mosaico_board/src/board_session_ap.c
     ${ROOT}/components/mosaico_board/src/board_station_change.c
     ${ROOT}/components/mosaico_board/src/board_prov_codec.c)
 target_include_directories(mosaico_network_owner_test BEFORE PRIVATE

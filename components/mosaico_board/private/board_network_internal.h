@@ -238,6 +238,10 @@ board_prov_scan_done_t board_prov_scan_done(const wifi_event_sta_scan_done_t *ev
  * takes the snapshot's lock. A call naming a session changes it only while
  * it is still the current one. */
 bool board_session_ap_is_current(mosaico_board_network_session_ap_t session);
+/* Check whether `session` is still current at the start of stop_session_ap().
+ * When false during a superseding OPEN, records that the old session's CLOSE
+ * event was consumed so a failed open() rollback can re-post it. */
+bool board_session_ap_begin_stop(mosaico_board_network_session_ap_t session);
 /* An opening, ready or closing session holds the radio. */
 bool board_session_ap_owns_radio(void);
 

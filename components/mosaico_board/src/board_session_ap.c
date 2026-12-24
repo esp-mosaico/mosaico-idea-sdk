@@ -1,7 +1,7 @@
 /* Owns: the session access point's product API and its snapshot.
- * Tested by: the firmware builds and a session on hardware;
- * board_product_sim_services tests the API's host twin
- * (sim/mosaico_board_product_sim.c), not this file. */
+ * Tested by: network_owner (sim/test_network_owner.c), the firmware builds
+ * and a session on hardware; board_product_sim_services tests the API's
+ * host twin (sim/mosaico_board_product_sim.c). */
 /**
  * board_session_ap.c -- the session access point products open and close.
  *
@@ -36,6 +36,7 @@ static portMUX_TYPE s_session_lock = portMUX_INITIALIZER_UNLOCKED;
 static mosaico_board_network_session_ap_snapshot_t s_session_snapshot;
 static uint32_t s_next_session_generation;
 static bool s_portal_session;
+static bool s_superseded_close_consumed;
 
 static bool session_ap_state_owns_radio(
         mosaico_board_network_session_ap_state_t state)
@@ -45,12 +46,33 @@ static bool session_ap_state_owns_radio(
            state == MOSAICO_BOARD_NETWORK_SESSION_AP_CLOSING;
 }
 
+static bool session_ap_state_blocks_open(
+        mosaico_board_network_session_ap_state_t state)
+{
+    return state == MOSAICO_BOARD_NETWORK_SESSION_AP_OPENING ||
+           state == MOSAICO_BOARD_NETWORK_SESSION_AP_READY;
+}
+
 bool board_session_ap_is_current(mosaico_board_network_session_ap_t session)
 {
     bool current;
     portENTER_CRITICAL(&s_session_lock);
     current = session != MOSAICO_BOARD_NETWORK_SESSION_AP_INVALID &&
               s_session_snapshot.generation == session;
+    portEXIT_CRITICAL(&s_session_lock);
+    return current;
+}
+
+bool board_session_ap_begin_stop(mosaico_board_network_session_ap_t session)
+{
+    bool current;
+    portENTER_CRITICAL(&s_session_lock);
+    current = session != MOSAICO_BOARD_NETWORK_SESSION_AP_INVALID &&
+              s_session_snapshot.generation == session;
+    if (!current && session != MOSAICO_BOARD_NETWORK_SESSION_AP_INVALID &&
+        s_session_snapshot.state == MOSAICO_BOARD_NETWORK_SESSION_AP_OPENING) {
+        s_superseded_close_consumed = true;
+    }
     portEXIT_CRITICAL(&s_session_lock);
     return current;
 }
@@ -150,6 +172,9 @@ static esp_err_t session_ap_open(
     }
 
     session_ap_request_t request = {0};
+    mosaico_board_network_session_ap_snapshot_t saved_snapshot = {0};
+    bool saved_portal = false;
+    bool superseding_closing = false;
     char passphrase[MOSAICO_BOARD_NETWORK_SESSION_AP_PASSPHRASE_BYTES + 1u];
     generate_session_passphrase(passphrase, sizeof(passphrase));
     /* Randomize private session AP SSID suffix so phones never reuse cached
@@ -158,13 +183,21 @@ static esp_err_t session_ap_open(
     portENTER_CRITICAL(&s_session_lock);
     /* Re-check shutdown inside the lock: a shutdown that started after the
      * entry check has already run its preemption pass, so an OPENING snapshot
-     * stamped now would never reach a terminal state or be zeroed. */
+     * stamped now would never reach a terminal state or be zeroed. Allow
+     * superseding a CLOSING session seamlessly on the same FIFO event queue. */
     if (board_network_shutting_down() ||
-        session_ap_state_owns_radio(s_session_snapshot.state)) {
+        session_ap_state_blocks_open(s_session_snapshot.state)) {
         portEXIT_CRITICAL(&s_session_lock);
         secure_zero(passphrase, sizeof(passphrase));
         return ESP_ERR_INVALID_STATE;
     }
+    superseding_closing =
+        s_session_snapshot.state == MOSAICO_BOARD_NETWORK_SESSION_AP_CLOSING;
+    if (superseding_closing) {
+        saved_snapshot = s_session_snapshot;
+        saved_portal = s_portal_session;
+    }
+    s_superseded_close_consumed = false;
     memset(&s_session_snapshot, 0, sizeof(s_session_snapshot));
     s_portal_session = portal;
     request.session = next_session_generation();
@@ -190,12 +223,38 @@ static esp_err_t session_ap_open(
         BOARD_NETWORK_EVENTS, BOARD_NETWORK_EVENT_SESSION_AP_OPEN,
         &request, sizeof(request), SESSION_AP_EVENT_WAIT_TICKS);
     if (err != ESP_OK) {
-        board_session_ap_set_state(request.session,
-                             MOSAICO_BOARD_NETWORK_SESSION_AP_FAILED,
-                             MOSAICO_BOARD_NETWORK_SESSION_AP_ERROR_BUSY,
-                             true);
+        if (superseding_closing) {
+            bool repost_close = false;
+            portENTER_CRITICAL(&s_session_lock);
+            if (s_session_snapshot.generation == request.session &&
+                s_session_snapshot.state ==
+                    MOSAICO_BOARD_NETWORK_SESSION_AP_OPENING) {
+                s_session_snapshot = saved_snapshot;
+                s_portal_session = saved_portal;
+                repost_close = s_superseded_close_consumed;
+                s_superseded_close_consumed = false;
+            }
+            portEXIT_CRITICAL(&s_session_lock);
+            if (repost_close) {
+                session_ap_request_t close_request = {
+                    .session = saved_snapshot.generation,
+                };
+                (void)esp_event_post(
+                    BOARD_NETWORK_EVENTS,
+                    BOARD_NETWORK_EVENT_SESSION_AP_CLOSE,
+                    &close_request, sizeof(close_request),
+                    SESSION_AP_EVENT_WAIT_TICKS);
+            }
+        } else {
+            board_session_ap_set_state(request.session,
+                                 MOSAICO_BOARD_NETWORK_SESSION_AP_FAILED,
+                                 MOSAICO_BOARD_NETWORK_SESSION_AP_ERROR_BUSY,
+                                 true);
+        }
+        secure_zero(&saved_snapshot, sizeof(saved_snapshot));
         return err;
     }
+    secure_zero(&saved_snapshot, sizeof(saved_snapshot));
     *out_session = request.session;
     return ESP_OK;
 }
@@ -288,12 +347,15 @@ void board_session_ap_reset(void)
     portENTER_CRITICAL(&s_session_lock);
     memset(&s_session_snapshot, 0, sizeof(s_session_snapshot));
     s_session_snapshot.state = MOSAICO_BOARD_NETWORK_SESSION_AP_CLOSED;
+    s_portal_session = false;
+    s_superseded_close_consumed = false;
     portEXIT_CRITICAL(&s_session_lock);
 }
 
 void board_session_ap_preempt_for_shutdown(void)
 {
     portENTER_CRITICAL(&s_session_lock);
+    s_superseded_close_consumed = false;
     if (session_ap_state_owns_radio(s_session_snapshot.state)) {
         s_session_snapshot.state = MOSAICO_BOARD_NETWORK_SESSION_AP_PREEMPTED;
         s_session_snapshot.error =

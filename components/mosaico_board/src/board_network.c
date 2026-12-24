@@ -198,6 +198,8 @@ static char s_mdns_hostname[24];
 static portMUX_TYPE s_mdns_lock = portMUX_INITIALIZER_UNLOCKED;
 static bool s_session_restore_station;
 static bool s_session_radio_active;
+static bool s_session_radio_is_portal;
+static mosaico_board_network_session_ap_t s_session_radio_generation;
 static char s_session_ssid[MOSAICO_BOARD_NETWORK_SESSION_AP_SSID_MAX_BYTES + 1u];
 static char s_session_empty_captive_uri[1];
 /* ESP_NETIF_CAPTIVEPORTAL_URI retains this pointer for the DHCP lifetime. */
@@ -614,7 +616,7 @@ static bool station_reconnect_allowed(void)
 {
     return s_prov_phase == PROV_PHASE_IDLE && s_credentials_validated &&
            board_network_has_credentials() &&
-           (!s_session_radio_active || board_session_ap_is_portal()) &&
+           (!s_session_radio_active || s_session_radio_is_portal) &&
            (!board_session_ap_owns_radio() || board_session_ap_is_portal()) &&
            !atomic_load_explicit(&s_user_scan_active, memory_order_acquire) &&
            !atomic_load_explicit(&s_sta_change_active, memory_order_acquire) &&
@@ -1396,7 +1398,7 @@ static bool configure_captive_portal(void)
     return true;
 }
 
-static esp_err_t configure_session_ap_netif(void)
+static esp_err_t configure_session_ap_netif(bool enable_captive)
 {
     esp_netif_dhcp_status_t status = ESP_NETIF_DHCP_INIT;
     esp_err_t err = esp_netif_dhcps_get_status(s_ap_netif, &status);
@@ -1421,20 +1423,40 @@ static esp_err_t configure_session_ap_netif(void)
     }
     if (err == ESP_OK) err = esp_netif_set_ip_info(s_ap_netif, &ip_info);
 
-    /* The session AP is not a setup network. Remove the captive-portal URI
-     * and leave no DNS responder running. ESP-IDF's DHCP server still emits a
-     * local DNS address, but lookups fail closed because no socket owns it. */
-    if (err == ESP_OK) {
-        err = esp_netif_dhcps_option(
-            s_ap_netif, ESP_NETIF_OP_SET, ESP_NETIF_CAPTIVEPORTAL_URI,
-            s_session_empty_captive_uri,
-            sizeof(s_session_empty_captive_uri));
-    }
-    if (err == ESP_OK) {
-        dhcps_offer_t offer_dns = 0;
-        err = esp_netif_dhcps_option(
-            s_ap_netif, ESP_NETIF_OP_SET, ESP_NETIF_DOMAIN_NAME_SERVER,
-            &offer_dns, sizeof(offer_dns));
+    if (enable_captive) {
+        if (err == ESP_OK) {
+            snprintf(s_captive_uri, sizeof(s_captive_uri), "http://" IPSTR "/",
+                     IP2STR(&ip_info.ip));
+            s_ap_ip_be = ip_info.ip.addr; /* Network byte order for DNS bind. */
+            err = esp_netif_dhcps_option(
+                s_ap_netif, ESP_NETIF_OP_SET, ESP_NETIF_CAPTIVEPORTAL_URI,
+                s_captive_uri, strlen(s_captive_uri));
+        }
+        if (err == ESP_OK) {
+            esp_netif_dns_info_t ap_dns = { .ip.type = ESP_IPADDR_TYPE_V4 };
+            ap_dns.ip.u_addr.ip4 = ip_info.ip;
+            err = esp_netif_set_dns_info(s_ap_netif, ESP_NETIF_DNS_MAIN, &ap_dns);
+        }
+        if (err == ESP_OK) {
+            dhcps_offer_t offer_dns = OFFER_DNS;
+            err = esp_netif_dhcps_option(
+                s_ap_netif, ESP_NETIF_OP_SET, ESP_NETIF_DOMAIN_NAME_SERVER,
+                &offer_dns, sizeof(offer_dns));
+        }
+    } else {
+        /* Without captive portal, clear the URI and disable DNS offers. */
+        if (err == ESP_OK) {
+            err = esp_netif_dhcps_option(
+                s_ap_netif, ESP_NETIF_OP_SET, ESP_NETIF_CAPTIVEPORTAL_URI,
+                s_session_empty_captive_uri,
+                sizeof(s_session_empty_captive_uri));
+        }
+        if (err == ESP_OK) {
+            dhcps_offer_t offer_dns = 0;
+            err = esp_netif_dhcps_option(
+                s_ap_netif, ESP_NETIF_OP_SET, ESP_NETIF_DOMAIN_NAME_SERVER,
+                &offer_dns, sizeof(offer_dns));
+        }
     }
     /* On an inactive AP, start restores INIT so AP_START enables DHCP. */
     if (was_started || err == ESP_OK) {
@@ -1445,12 +1467,13 @@ static esp_err_t configure_session_ap_netif(void)
             err = start_err;
         }
     }
-    if (err == ESP_OK) s_captive_configured = false;
+    if (err == ESP_OK) s_captive_configured = enable_captive;
     return err;
 }
 
 static void session_ap_ready(void)
 {
+    if (!board_session_ap_is_current(s_session_radio_generation)) return;
     if (!board_prov_dns_start(s_ap_ip_be))
         ESP_LOGW(TAG, "Session AP DNS unavailable; use the displayed IP");
     board_session_ap_set_ready();
@@ -1458,7 +1481,7 @@ static void session_ap_ready(void)
 
 static esp_err_t restore_station_after_session(void)
 {
-    if (board_session_ap_is_portal()) {
+    if (s_session_radio_is_portal) {
         /* Removing only the AP preserves DHCP, TLS and the station link. */
         board_prov_dns_stop();
         s_captive_configured = false;
@@ -1466,7 +1489,10 @@ static esp_err_t restore_station_after_session(void)
         if (err == ESP_OK) err = esp_wifi_set_storage(WIFI_STORAGE_FLASH);
         if (err == ESP_OK) {
             s_session_radio_active = false;
+            s_session_radio_is_portal = false;
+            s_session_radio_generation = MOSAICO_BOARD_NETWORK_SESSION_AP_INVALID;
             s_ap_ready = false;
+            s_ap_client_connected = false;
             board_session_ap_set_client_count(0);
         }
         return err;
@@ -1485,6 +1511,10 @@ static esp_err_t restore_station_after_session(void)
          * on failure the flag stays set so a retried close or provisioning
          * preemption runs this restore again instead of stranding offline. */
         s_session_radio_active = false;
+        s_session_radio_is_portal = false;
+        s_session_radio_generation = MOSAICO_BOARD_NETWORK_SESSION_AP_INVALID;
+        s_ap_ready = false;
+        s_ap_client_connected = false;
         board_network_state_set(
             s_session_restore_station
                 ? MOSAICO_BOARD_NETWORK_CONNECTING
@@ -1500,7 +1530,7 @@ static void stop_session_ap(
         mosaico_board_network_session_ap_state_t terminal_state,
         mosaico_board_network_session_ap_error_t terminal_error)
 {
-    if (!board_session_ap_is_current(session)) return;
+    if (!board_session_ap_begin_stop(session)) return;
 
     esp_err_t err = ESP_OK;
     if (s_session_radio_active) {
@@ -1528,8 +1558,7 @@ static void start_session_ap(mosaico_board_network_session_ap_t session)
         snapshot.state != MOSAICO_BOARD_NETWORK_SESSION_AP_OPENING) {
         return;
     }
-    /* A server still up while no setup runs is the station page's; it
-     * refuses the session's clients (board_prov_http.c). */
+    const bool want_portal = board_session_ap_is_portal();
     if (s_prov_phase != PROV_PHASE_IDLE ||
         board_station_change_active(&s_station_change) ||
         atomic_load_explicit(&s_cleanup_active, memory_order_acquire)) {
@@ -1537,6 +1566,7 @@ static void start_session_ap(mosaico_board_network_session_ap_t session)
                              MOSAICO_BOARD_NETWORK_SESSION_AP_FAILED,
                              MOSAICO_BOARD_NETWORK_SESSION_AP_ERROR_BUSY,
                              true);
+        secure_zero(&snapshot, sizeof(snapshot));
         return;
     }
 
@@ -1553,20 +1583,38 @@ static void start_session_ap(mosaico_board_network_session_ap_t session)
     ap_config.ap.pmf_cfg.capable = true;
     ap_config.ap.pmf_cfg.required = false;
 
-    if (board_session_ap_is_portal()) {
+    if (want_portal) {
+        /* If superseding a CLOSING non-portal AP-only session, restore the
+         * station first so APSTA brings up the portal alongside STA. */
+        if (s_session_radio_active && !s_session_radio_is_portal) {
+            esp_err_t restore_err = restore_station_after_session();
+            if (restore_err != ESP_OK) {
+                ESP_LOGE(TAG, "Configuration AP handoff station restore failed: %s",
+                         esp_err_to_name(restore_err));
+                board_session_ap_set_state(session,
+                                     MOSAICO_BOARD_NETWORK_SESSION_AP_FAILED,
+                                     MOSAICO_BOARD_NETWORK_SESSION_AP_ERROR_DRIVER,
+                                     true);
+                secure_zero(&ap_config, sizeof(ap_config));
+                secure_zero(&snapshot, sizeof(snapshot));
+                return;
+            }
+            s_session_restore_station = false;
+        }
         const bool ap_was_ready = s_ap_ready;
         s_ap_ready = false;
         s_ap_client_connected = false;
         user_scan_clear();
         board_prov_scan_stop();
-        esp_err_t err = configure_session_ap_netif();
-        if (err == ESP_OK && !configure_captive_portal()) err = ESP_FAIL;
+        esp_err_t err = configure_session_ap_netif(true);
         if (err == ESP_OK) err = esp_wifi_set_storage(WIFI_STORAGE_RAM);
         if (err == ESP_OK) err = esp_wifi_set_mode(WIFI_MODE_APSTA);
         if (err == ESP_OK) err = esp_wifi_set_config(WIFI_IF_AP, &ap_config);
         if (err == ESP_OK && s_httpd == NULL && !board_prov_http_start(&s_httpd))
             err = ESP_FAIL;
         s_session_radio_active = true;
+        s_session_radio_is_portal = true;
+        s_session_radio_generation = session;
         if (err == ESP_OK) {
             if (ap_was_ready) {
                 s_ap_ready = true;
@@ -1586,8 +1634,13 @@ static void start_session_ap(mosaico_board_network_session_ap_t session)
         return;
     }
 
-    s_session_restore_station =
+    /* Preserve restore-station intent across CLOSING -> immediate open()
+     * handoffs where s_session_radio_active is already true. */
+    const bool want_restore =
         s_credentials_validated && board_network_has_credentials();
+    s_session_restore_station =
+        s_session_radio_active ? (s_session_restore_station || want_restore)
+                               : want_restore;
     station_reconnect_cancel();
     user_scan_clear();
     board_network_state_set(MOSAICO_BOARD_NETWORK_OFFLINE, NULL, NULL, 0);
@@ -1597,8 +1650,18 @@ static void start_session_ap(mosaico_board_network_session_ap_t session)
     s_ap_ready = false;
     s_ap_client_connected = false;
 
-    esp_err_t err = configure_session_ap_netif();
-    if (err == ESP_OK && !configure_captive_portal()) err = ESP_FAIL;
+    /* Free port 80 before the product starts its own Session AP HTTP server. */
+    esp_err_t err = ESP_OK;
+    if (s_httpd != NULL) {
+        err = httpd_stop(s_httpd);
+        if (err == ESP_OK) {
+            s_httpd = NULL;
+        } else {
+            ESP_LOGE(TAG, "Station HTTP server stop failed before Session AP: %s",
+                     esp_err_to_name(err));
+        }
+    }
+    if (err == ESP_OK) err = configure_session_ap_netif(true);
     if (err == ESP_OK) {
         err = esp_wifi_stop();
         if (err == ESP_ERR_WIFI_NOT_STARTED) err = ESP_OK;
@@ -1609,16 +1672,24 @@ static void start_session_ap(mosaico_board_network_session_ap_t session)
     if (err == ESP_OK) err = esp_wifi_start();
     if (err == ESP_OK) {
         s_session_radio_active = true;
+        s_session_radio_is_portal = false;
+        s_session_radio_generation = session;
         ESP_LOGI(TAG, "Session AP %s opening at 192.168.4.1",
                  snapshot.ssid);
     } else {
         ESP_LOGE(TAG, "Session AP start failed: %s", esp_err_to_name(err));
         s_session_radio_active = true;
+        s_session_radio_is_portal = false;
+        s_session_radio_generation = session;
         (void)restore_station_after_session();
         board_session_ap_set_state(session,
                              MOSAICO_BOARD_NETWORK_SESSION_AP_FAILED,
                              MOSAICO_BOARD_NETWORK_SESSION_AP_ERROR_DRIVER,
                              true);
+        if (!s_session_radio_active) {
+            s_session_restore_station = false;
+        }
+        station_web_ensure();
     }
     secure_zero(&ap_config, sizeof(ap_config));
     secure_zero(&snapshot, sizeof(snapshot));
@@ -2358,7 +2429,7 @@ static void wifi_event_handler(int32_t event_id, void *event_data)
     case WIFI_EVENT_STA_DISCONNECTED: {
         const wifi_event_sta_disconnected_t *event = event_data;
         public_state_set_online(false);
-        if (s_session_radio_active && !board_session_ap_is_portal()) {
+        if (s_session_radio_active && !s_session_radio_is_portal) {
             /* Session AP intentionally suspends STA; never race its AP-only
              * mode with the ordinary reconnect policy. */
         } else if (board_station_change_active(&s_station_change)) {
@@ -2423,8 +2494,8 @@ static void wifi_event_handler(int32_t event_id, void *event_data)
         const wifi_event_ap_staconnected_t *event = event_data;
         s_ap_client_connected = true;
         if (s_session_radio_active) {
-            /* Configuration clients become ready after DHCP, not association. */
-            if (!board_session_ap_is_portal()) board_session_ap_set_client_count(1);
+            /* Session and configuration clients become ready only after DHCP
+             * assigns an IPv4 lease, not on raw 802.11 association. */
             ESP_LOGI(TAG, "Session AP client joined%s",
                      event ? "" : " (details unavailable)");
         } else if (s_prov_phase == PROV_PHASE_WAIT_CONFIG) {
@@ -2434,16 +2505,36 @@ static void wifi_event_handler(int32_t event_id, void *event_data)
         }
         break;
     }
-    case WIFI_EVENT_AP_STADISCONNECTED:
-        s_ap_client_connected = false;
+    case WIFI_EVENT_AP_STADISCONNECTED: {
+        wifi_sta_list_t sta_list = {0};
+        const esp_err_t list_err = esp_wifi_ap_get_sta_list(&sta_list);
+        const int remaining = (list_err == ESP_OK && sta_list.num > 0)
+                                  ? sta_list.num
+                                  : 0;
+        s_ap_client_connected = remaining > 0;
         if (s_session_radio_active) {
-            board_session_ap_set_client_count(0);
-            ESP_LOGI(TAG, "Session AP client left");
+            if (remaining == 0) {
+                board_session_ap_set_client_count(0);
+            } else {
+                mosaico_board_network_session_ap_snapshot_t snap;
+                board_session_ap_copy(&snap);
+                const uint8_t prev_clients = snap.client_count;
+                secure_zero(&snap, sizeof(snap));
+                if (prev_clients > 0) {
+                    const uint8_t clamped =
+                        remaining > (int)MOSAICO_BOARD_NETWORK_SESSION_AP_MAX_CLIENTS
+                            ? (uint8_t)MOSAICO_BOARD_NETWORK_SESSION_AP_MAX_CLIENTS
+                            : (uint8_t)remaining;
+                    board_session_ap_set_client_count(clamped);
+                }
+            }
+            ESP_LOGI(TAG, "Session AP client left (remaining=%d)", remaining);
         } else if (s_prov_phase == PROV_PHASE_WAIT_CONFIG) {
-            post_provisioning_identity();
+            if (!s_ap_client_connected) post_provisioning_identity();
             ESP_LOGI(TAG, "Provisioning client left");
         }
         break;
+    }
     default:
         break;
     }
@@ -2459,9 +2550,11 @@ static void ip_event_handler(int32_t event_id, void *event_data)
     if (event_id == IP_EVENT_AP_STAIPASSIGNED) {
         if (event_data == NULL) return;
 #endif
-        if (s_session_radio_active && s_ap_client_connected && board_session_ap_is_portal()) {
+        if (s_session_radio_active && s_ap_client_connected &&
+            board_session_ap_is_current(s_session_radio_generation)) {
             board_session_ap_set_client_count(1);
-            ESP_LOGI(TAG, "Configuration AP client has an IPv4 lease");
+            ESP_LOGI(TAG, "%s AP client has an IPv4 lease",
+                     s_session_radio_is_portal ? "Configuration" : "Session");
         }
         return;
     }
@@ -2703,6 +2796,9 @@ static void network_event_handler(void *arg, esp_event_base_t event_base,
                                      esp_err_to_name(storage_err));
                         }
                         s_session_radio_active = false;
+                        s_session_radio_is_portal = false;
+                        s_session_radio_generation =
+                            MOSAICO_BOARD_NETWORK_SESSION_AP_INVALID;
                     }
                     s_session_restore_station = false;
                 }
@@ -2856,6 +2952,8 @@ bool board_network_init(const mosaico_board_portal_config_t *portal)
     board_session_ap_reset();
     s_session_restore_station = false;
     s_session_radio_active = false;
+    s_session_radio_is_portal = false;
+    s_session_radio_generation = MOSAICO_BOARD_NETWORK_SESSION_AP_INVALID;
     board_station_change_init(&s_station_change, &s_station_ops);
     atomic_store_explicit(&s_sta_change_active, false, memory_order_release);
     portal_status_set(PORTAL_STATE_WAITING, NULL);
@@ -3016,6 +3114,8 @@ bool board_network_shutdown(void)
     atomic_store_explicit(&s_shutting_down, true, memory_order_release);
     board_session_ap_preempt_for_shutdown();
     s_session_radio_active = false;
+    s_session_radio_is_portal = false;
+    s_session_radio_generation = MOSAICO_BOARD_NETWORK_SESSION_AP_INVALID;
     s_session_restore_station = false;
     board_network_power_stop();
     atomic_store_explicit(&s_prov_watchdog_armed, false, memory_order_release);
@@ -3060,6 +3160,12 @@ bool board_network_shutdown(void)
                   xSemaphoreTake(s_event_lock, portMAX_DELAY) == pdTRUE;
     if (!locked) return false;
     board_prov_scan_stop();
+    board_prov_dns_stop();
+    board_session_ap_preempt_for_shutdown();
+    s_session_radio_active = false;
+    s_session_radio_is_portal = false;
+    s_session_radio_generation = MOSAICO_BOARD_NETWORK_SESSION_AP_INVALID;
+    s_session_restore_station = false;
 
     provision_cleanup_result_t cleanup_result = {0};
     bool have_cleanup_result = false;
