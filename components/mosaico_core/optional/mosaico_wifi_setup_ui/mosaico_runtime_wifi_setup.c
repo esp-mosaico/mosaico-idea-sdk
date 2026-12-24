@@ -12,6 +12,7 @@ static struct {
   /* The last scan, strongest first; ready once the list may show. */
   bool scan_ready;
   uint32_t scan_ms;
+  uint32_t scan_start_gen;
   uint8_t net_count;
   char nets[MOSAICO_UI_BOOT_NETS][33];
   bool net_secured[MOSAICO_UI_BOOT_NETS];
@@ -58,14 +59,18 @@ static void nets_publish(void) {
   mosaico_ui_boot_networks(shown, open, s_boot_prov.net_count, s_boot_prov.scan_ready);
 }
 
-/* The list follows the scan cache; it shows once the spinner has turned
- * long enough and the scan found something, or gave up. */
+/* The list follows the scan cache; it waits for a fresh scan generation (or
+ * the give-up timeout) so a manual refresh never flashes stale rows that
+ * reorder underneath a tap when the real scan lands. */
 static void nets_poll(uint32_t now) {
+  const uint32_t waited = mosaico_elapsed_ms(now, s_boot_prov.scan_ms);
+  const bool fresh =
+      mosaico_hw_network_scan_generation() != s_boot_prov.scan_start_gen;
+  const bool ready = s_boot_prov.scan_ready ||
+      (waited >= SCAN_SPIN_MS && fresh) || waited >= SCAN_GIVE_UP_MS;
+  if (!ready) return;
   mosaico_wifi_ap_t found[MOSAICO_UI_BOOT_NETS];
   const size_t count = mosaico_hw_network_scan_copy(found, MOSAICO_UI_BOOT_NETS);
-  const uint32_t waited = mosaico_elapsed_ms(now, s_boot_prov.scan_ms);
-  const bool ready = s_boot_prov.scan_ready ||
-      (waited >= SCAN_SPIN_MS && count > 0) || waited >= SCAN_GIVE_UP_MS;
   bool same = ready == s_boot_prov.scan_ready && count == s_boot_prov.net_count;
   for (size_t i = 0; same && i < count; i++)
     same = s_boot_prov.net_secured[i] == found[i].secured &&
@@ -86,6 +91,7 @@ static void nets_show(void) {
   s_boot_prov.ssid[0] = '\0';
   s_boot_prov.scan_ready = false;
   s_boot_prov.scan_ms = runtime_now();
+  s_boot_prov.scan_start_gen = mosaico_hw_network_scan_generation();
   s_boot_prov.net_count = 0;
   mosaico_hw_network_scan_request();
   nets_publish();
@@ -176,8 +182,11 @@ static void rescan_pressed(void) {
 }
 
 static void keyboard_phone_pressed(void) {
-  if (R.st.boot_stage != 2 || s_boot_prov.page != MOSAICO_WIFI_PASSWORD) return;
+  if (R.st.boot_stage != 2 ||
+      (s_boot_prov.page != MOSAICO_WIFI_NETWORKS &&
+       s_boot_prov.page != MOSAICO_WIFI_PASSWORD)) return;
   chrome_haptic(MOSAICO_HAPTIC_TICK);
+  s_boot_prov.prov_identity_ready = false;
   R.st.prov_step = 0;
   show_page(MOSAICO_WIFI_PHONE);
   mosaico_hw_prov_start();

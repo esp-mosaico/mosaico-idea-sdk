@@ -239,6 +239,16 @@ static int64_t s_station_reconnect_delay_us;
 static _Atomic bool s_station_reconnect_armed;
 static _Atomic bool s_station_reconnect_tick_queued;
 static _Atomic bool s_reassociate_pending;
+/* A user-initiated station scan (on-device Wi-Fi picker / Settings): owned by
+ * the default event loop so UI tasks never race the Wi-Fi driver, suspends
+ * reconnects while offline, and retries past transient ESP_ERR_WIFI_STATE
+ * while a dead station attempt drains. */
+static _Atomic bool s_user_scan_queued;
+static _Atomic bool s_user_scan_active;
+static _Atomic bool s_user_scan_tick_queued;
+static bool s_user_scan_after_cleanup;
+static int64_t s_user_scan_deadline_us;
+static int64_t s_user_scan_retry_due_us;
 static board_wifi_profile_t s_remembered[BOARD_WIFI_REMEMBERED_MAX];
 static size_t s_remembered_count;
 static uint32_t s_attempted_mask;
@@ -255,6 +265,11 @@ static void begin_provisioning(void);
 static void finalize_provisioning_success(void);
 static bool start_provision_cleanup(provision_cleanup_reason_t reason);
 static void handle_provision_cleanup_done(void);
+static void user_scan_clear(void);
+static void handle_user_scan_request(void);
+static void handle_user_scan_tick(void);
+static void user_scan_continue(void);
+static void user_scan_finish(void);
 static void start_session_ap(mosaico_board_network_session_ap_t session);
 static void stop_session_ap(mosaico_board_network_session_ap_t session,
                             mosaico_board_network_session_ap_state_t terminal_state,
@@ -527,19 +542,31 @@ size_t mosaico_board_network_scan_copy(mosaico_board_wifi_ap_t *out, size_t capa
     return written;
 }
 
+uint32_t mosaico_board_network_scan_generation(void)
+{
+    return board_prov_scan_generation();
+}
+
 esp_err_t mosaico_board_network_scan_request(void)
 {
     if (!board_network_ready() || board_network_shutting_down()) {
         return ESP_ERR_INVALID_STATE;
     }
-    if (s_prov_phase != PROV_PHASE_IDLE || s_session_radio_active ||
-        board_session_ap_owns_radio() ||
-        atomic_load_explicit(&s_sta_change_active, memory_order_acquire)) {
+    if (atomic_exchange_explicit(&s_user_scan_queued, true,
+                                 memory_order_acq_rel)) {
+        return ESP_OK;
+    }
+    const esp_err_t err = esp_event_post(
+        BOARD_NETWORK_EVENTS, BOARD_NETWORK_EVENT_USER_SCAN_REQUEST,
+        NULL, 0, 0);
+    if (err != ESP_OK) {
+        atomic_store_explicit(&s_user_scan_queued, false,
+                              memory_order_release);
+        ESP_LOGW(TAG, "User Wi-Fi scan request was not queued: %s",
+                 esp_err_to_name(err));
         return ESP_ERR_INVALID_STATE;
     }
-    const esp_err_t err = board_prov_scan_start_station();
-    if (err == ESP_ERR_INVALID_STATE) return ESP_OK;
-    return err;
+    return ESP_OK;
 }
 
 /* What the session-AP API (board_session_ap.c) reads of this owner, from
@@ -589,6 +616,7 @@ static bool station_reconnect_allowed(void)
            board_network_has_credentials() &&
            (!s_session_radio_active || board_session_ap_is_portal()) &&
            (!board_session_ap_owns_radio() || board_session_ap_is_portal()) &&
+           !atomic_load_explicit(&s_user_scan_active, memory_order_acquire) &&
            !atomic_load_explicit(&s_sta_change_active, memory_order_acquire) &&
            !atomic_load_explicit(&s_cleanup_active, memory_order_acquire);
 }
@@ -809,6 +837,18 @@ static void provision_watchdog_callback(void *arg)
         (void)esp_event_post(BOARD_NETWORK_EVENTS,
                              BOARD_NETWORK_EVENT_STATION_CHANGE_TICK,
                              NULL, 0, 0);
+    }
+
+    if (atomic_load_explicit(&s_user_scan_active, memory_order_acquire) &&
+        !atomic_exchange_explicit(&s_user_scan_tick_queued, true,
+                                   memory_order_acq_rel)) {
+        const esp_err_t err = esp_event_post(
+            BOARD_NETWORK_EVENTS, BOARD_NETWORK_EVENT_USER_SCAN_TICK,
+            NULL, 0, 0);
+        if (err != ESP_OK) {
+            atomic_store_explicit(&s_user_scan_tick_queued, false,
+                                  memory_order_release);
+        }
     }
 
     if (!atomic_load_explicit(&s_prov_watchdog_armed,
@@ -1033,10 +1073,15 @@ static void handle_provision_cleanup_done(void)
     }
 
     bool restart_requested = s_restart_after_cleanup;
+    bool scan_requested = s_user_scan_after_cleanup;
     s_restart_after_cleanup = false;
+    s_user_scan_after_cleanup = false;
     if (restart_requested) {
         ESP_LOGI(TAG, "Restarting provisioning requested during cleanup");
         begin_provisioning();
+    } else if (scan_requested) {
+        ESP_LOGI(TAG, "Running Wi-Fi scan requested during cleanup");
+        handle_user_scan_request();
     } else if ((result.reason == PROV_CLEANUP_CANCEL ||
                 result.reason == PROV_CLEANUP_SUCCESS) &&
                s_credentials_validated && board_network_has_credentials() &&
@@ -1159,6 +1204,116 @@ static void finish_provision_prescan_event(void)
     start_provisioning_ap();
 }
 
+static void user_scan_clear(void)
+{
+    s_user_scan_deadline_us = 0;
+    s_user_scan_retry_due_us = 0;
+    s_user_scan_after_cleanup = false;
+    atomic_store_explicit(&s_user_scan_active, false, memory_order_release);
+    atomic_store_explicit(&s_user_scan_tick_queued, false, memory_order_release);
+}
+
+static void user_scan_finish(void)
+{
+    user_scan_clear();
+    if (!board_network_is_online() && station_reconnect_allowed()) {
+        station_reconnect_schedule();
+    }
+}
+
+static void user_scan_continue(void)
+{
+    if (!atomic_load_explicit(&s_user_scan_active, memory_order_acquire)) return;
+    if (s_prov_phase != PROV_PHASE_IDLE || s_session_radio_active ||
+        board_session_ap_owns_radio() ||
+        board_station_change_active(&s_station_change) ||
+        atomic_load_explicit(&s_cleanup_active, memory_order_acquire)) {
+        user_scan_clear();
+        return;
+    }
+    if (board_prov_scan_in_progress()) {
+        s_user_scan_retry_due_us = 0;
+        return;
+    }
+    if (board_prov_scan_stop_pending()) {
+        s_user_scan_retry_due_us = esp_timer_get_time() + PROV_WATCHDOG_PERIOD_US;
+        return;
+    }
+
+    wifi_mode_t mode = WIFI_MODE_NULL;
+    esp_err_t err = esp_wifi_get_mode(&mode);
+    if (err == ESP_OK && mode != WIFI_MODE_STA && mode != WIFI_MODE_APSTA) {
+        err = esp_wifi_set_mode(WIFI_MODE_STA);
+    }
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "Could not prepare STA mode for user Wi-Fi scan: %s",
+                 esp_err_to_name(err));
+        user_scan_finish();
+        return;
+    }
+
+    err = board_prov_scan_start_station();
+    if (err == ESP_OK) {
+        s_user_scan_retry_due_us = 0;
+        ESP_LOGI(TAG, "User Wi-Fi scan started");
+        return;
+    }
+    if (err != ESP_ERR_WIFI_STATE && err != ESP_ERR_INVALID_STATE) {
+        ESP_LOGW(TAG, "User Wi-Fi scan start failed: %s", esp_err_to_name(err));
+        user_scan_finish();
+        return;
+    }
+
+    s_user_scan_retry_due_us = esp_timer_get_time() + PROV_WATCHDOG_PERIOD_US;
+    /* Never disconnect an already-online station just to scan; only drain a
+     * failing/reconnecting offline attempt that blocks esp_wifi_scan_start(). */
+    if (!board_network_is_online()) {
+        esp_err_t disconnect_err = esp_wifi_disconnect();
+        if (disconnect_err != ESP_OK &&
+            disconnect_err != ESP_ERR_WIFI_NOT_CONNECT &&
+            disconnect_err != ESP_FAIL) {
+            ESP_LOGW(TAG, "User Wi-Fi scan disconnect failed: %s",
+                     esp_err_to_name(disconnect_err));
+        }
+    }
+}
+
+static void handle_user_scan_request(void)
+{
+    atomic_store_explicit(&s_user_scan_queued, false, memory_order_release);
+    if (s_prov_phase == PROV_PHASE_CLEANUP) {
+        s_user_scan_after_cleanup = true;
+        return;
+    }
+    if (s_prov_phase != PROV_PHASE_IDLE || s_session_radio_active ||
+        board_session_ap_owns_radio() ||
+        board_station_change_active(&s_station_change)) {
+        return;
+    }
+    station_reconnect_cancel();
+    s_user_scan_deadline_us = esp_timer_get_time() + PROV_PRESCAN_TIMEOUT_US;
+    s_user_scan_retry_due_us = 0;
+    atomic_store_explicit(&s_user_scan_active, true, memory_order_release);
+    user_scan_continue();
+}
+
+static void handle_user_scan_tick(void)
+{
+    atomic_store_explicit(&s_user_scan_tick_queued, false, memory_order_release);
+    if (!atomic_load_explicit(&s_user_scan_active, memory_order_acquire)) return;
+    const int64_t now = esp_timer_get_time();
+    if (s_user_scan_deadline_us > 0 && now >= s_user_scan_deadline_us) {
+        ESP_LOGW(TAG, "User Wi-Fi scan timed out");
+        board_prov_scan_stop();
+        user_scan_finish();
+        return;
+    }
+    if (s_user_scan_retry_due_us > 0 && now >= s_user_scan_retry_due_us) {
+        s_user_scan_retry_due_us = 0;
+        user_scan_continue();
+    }
+}
+
 /* board_prov_scan.c records what the scan found; the pre-scan moves on here:
  * a finished scan ends it, the SCAN_DONE a stop owed resumes a pre-scan that
  * waits for the station, and any other event leaves the phase alone. */
@@ -1169,10 +1324,16 @@ static void handle_provision_scan_done(const wifi_event_sta_scan_done_t *event)
         if (s_prov_phase == PROV_PHASE_PRESCAN &&
             s_prescan_state == PROV_PRESCAN_WAIT_STATION) {
             continue_provision_prescan();
+        } else if (atomic_load_explicit(&s_user_scan_active,
+                                        memory_order_acquire)) {
+            user_scan_continue();
         }
         break;
     case BOARD_PROV_SCAN_FINISHED:
         finish_provision_prescan_event();
+        if (atomic_load_explicit(&s_user_scan_active, memory_order_acquire)) {
+            user_scan_finish();
+        }
         break;
     case BOARD_PROV_SCAN_IGNORED:
     default:
@@ -1396,6 +1557,7 @@ static void start_session_ap(mosaico_board_network_session_ap_t session)
         const bool ap_was_ready = s_ap_ready;
         s_ap_ready = false;
         s_ap_client_connected = false;
+        user_scan_clear();
         board_prov_scan_stop();
         esp_err_t err = configure_session_ap_netif();
         if (err == ESP_OK && !configure_captive_portal()) err = ESP_FAIL;
@@ -1427,6 +1589,7 @@ static void start_session_ap(mosaico_board_network_session_ap_t session)
     s_session_restore_station =
         s_credentials_validated && board_network_has_credentials();
     station_reconnect_cancel();
+    user_scan_clear();
     board_network_state_set(MOSAICO_BOARD_NETWORK_OFFLINE, NULL, NULL, 0);
     board_prov_scan_stop();
     board_prov_dns_stop();
@@ -1567,6 +1730,7 @@ static void begin_provisioning(void)
     }
     s_restart_after_cleanup = false;
     s_deferred_cancel = false;
+    user_scan_clear();
     station_reconnect_cancel();
     /* AP-only setup intentionally suspends any current STA association. Keep
      * the public state authoritative even if the driver emits no disconnect
@@ -1736,7 +1900,8 @@ static void apply_pending_credentials(void)
     memcpy(pending_ssid, s_pending_request.ssid,
            s_pending_request.ssid_len);
     wifi_mode_t mode = WIFI_MODE_NULL;
-    esp_err_t err = esp_wifi_get_mode(&mode);
+    esp_err_t err = esp_wifi_set_storage(WIFI_STORAGE_FLASH);
+    if (err == ESP_OK) err = esp_wifi_get_mode(&mode);
     if (err == ESP_OK && mode != WIFI_MODE_STA) {
         /* The HTTP response has already drained during ACK_HOLD. Switch to a
          * pure station before joining the submitted network: ESP32-S31 has one
@@ -1748,10 +1913,10 @@ static void apply_pending_credentials(void)
         err = esp_wifi_set_config(WIFI_IF_STA, &config);
     }
     secure_zero(&config, sizeof(config));
-    if (err == ESP_ERR_WIFI_STATE &&
+    if ((err == ESP_ERR_WIFI_STATE || err == ESP_ERR_WIFI_NOT_STARTED) &&
         s_prov_phase == PROV_PHASE_APPLY_CONFIG) {
-        /* The DISCONNECTED event can precede the driver's final state change
-         * by one scheduling slice. Retry the configuration operation only. */
+        /* The mode change or DISCONNECTED event can precede the remote radio's
+         * STA_START readiness by one slice. Retry configuration only. */
         s_prov_action_due_us = esp_timer_get_time() +
                                PROV_WATCHDOG_PERIOD_US;
         return;
@@ -1773,7 +1938,12 @@ static void apply_pending_credentials(void)
     provision_watchdog_arm(PROV_CONNECT_TIMEOUT_US);
     board_post_prov_step(2, NULL);
     err = esp_wifi_connect();
-    if (err != ESP_OK) {
+    if (err == ESP_ERR_WIFI_STATE || err == ESP_ERR_WIFI_NOT_STARTED) {
+        /* STA is still starting after AP->STA transition; retry attempt 1 on
+         * STA_START or the next watchdog tick without burning an attempt. */
+        s_connect_attempts = 0;
+        s_prov_action_due_us = esp_timer_get_time() + PROV_WATCHDOG_PERIOD_US;
+    } else if (err != ESP_OK) {
         schedule_provision_connect_retry(0, "Wi-Fi connect failed");
     }
 }
@@ -2135,6 +2305,8 @@ static void station_change_request(const provision_request_t *request)
                     sizeof(credentials.password));
         }
     }
+    user_scan_clear();
+    board_prov_scan_stop();
     station_reconnect_cancel();
     board_station_change_begin(&s_station_change, &credentials);
     secure_zero(&credentials, sizeof(credentials));
@@ -2150,7 +2322,21 @@ static void wifi_event_handler(int32_t event_id, void *event_data)
         if (board_network_power_apply() != ESP_OK) {
             ESP_LOGW(TAG, "Wi-Fi power policy could not be restored");
         }
-        if (station_reconnect_allowed() &&
+        if (s_prov_phase == PROV_PHASE_APPLY_CONFIG) {
+            s_prov_action_due_us = 0;
+            apply_pending_credentials();
+        } else if (s_prov_phase == PROV_PHASE_CONNECTING &&
+                   s_connect_attempts == 0 && s_prov_action_due_us > 0) {
+            s_prov_action_due_us = 0;
+            s_connect_attempts = 1;
+            esp_err_t err = esp_wifi_connect();
+            if (err == ESP_ERR_WIFI_STATE || err == ESP_ERR_WIFI_NOT_STARTED) {
+                s_connect_attempts = 0;
+                s_prov_action_due_us = esp_timer_get_time() + PROV_WATCHDOG_PERIOD_US;
+            } else if (err != ESP_OK) {
+                schedule_provision_connect_retry(0, "Wi-Fi connect failed");
+            }
+        } else if (station_reconnect_allowed() &&
             !atomic_load_explicit(&s_station_reconnect_armed,
                                   memory_order_acquire)) {
             esp_err_t err = esp_wifi_connect();
@@ -2182,6 +2368,10 @@ static void wifi_event_handler(int32_t event_id, void *event_data)
             s_prescan_state = PROV_PRESCAN_WAIT_STATION;
             s_prov_action_due_us = 0;
             continue_provision_prescan();
+        } else if (atomic_load_explicit(&s_user_scan_active,
+                                        memory_order_acquire)) {
+            s_user_scan_retry_due_us = 0;
+            user_scan_continue();
         } else if (s_prov_phase == PROV_PHASE_WAIT_DISCONNECT) {
             apply_after_station_disconnect();
         } else if (s_prov_phase == PROV_PHASE_APPLY_CONFIG) {
@@ -2443,8 +2633,8 @@ static void handle_provision_watchdog(void)
             s_prov_action_due_us = 0;
             s_connect_attempts++;
             esp_err_t err = esp_wifi_connect();
-            if (err == ESP_ERR_WIFI_STATE) {
-                /* A disconnect event can race the driver's internal state.
+            if (err == ESP_ERR_WIFI_STATE || err == ESP_ERR_WIFI_NOT_STARTED) {
+                /* A disconnect or AP->STA mode change can race STA readiness.
                  * Retry the same application-level attempt without extending
                  * its already complete timeout window. */
                 s_connect_attempts--;
@@ -2534,6 +2724,10 @@ static void network_event_handler(void *arg, esp_event_base_t event_base,
                                       memory_order_release);
             } else if (event_id == BOARD_NETWORK_EVENT_STATION_RECONNECT_TICK) {
                 handle_station_reconnect_tick();
+            } else if (event_id == BOARD_NETWORK_EVENT_USER_SCAN_REQUEST) {
+                handle_user_scan_request();
+            } else if (event_id == BOARD_NETWORK_EVENT_USER_SCAN_TICK) {
+                handle_user_scan_tick();
             } else if (event_id == BOARD_NETWORK_EVENT_SCAN_REQUEST) {
                 request_provision_scan();
             } else if (event_id == BOARD_NETWORK_EVENT_POWER_POLICY_CHANGED) {
@@ -2651,6 +2845,8 @@ bool board_network_init(const mosaico_board_portal_config_t *portal)
     atomic_store_explicit(&s_station_reconnect_tick_queued, false,
                           memory_order_release);
     atomic_store_explicit(&s_reassociate_pending, false, memory_order_release);
+    atomic_store_explicit(&s_user_scan_queued, false, memory_order_release);
+    user_scan_clear();
     provision_watchdog_disarm();
     atomic_store_explicit(&s_shutting_down, false, memory_order_release);
     atomic_store_explicit(&s_submit_pending, false, memory_order_release);
@@ -2976,6 +3172,8 @@ bool board_network_shutdown(void)
     atomic_store_explicit(&s_station_reconnect_tick_queued, false,
                           memory_order_release);
     atomic_store_explicit(&s_reassociate_pending, false, memory_order_release);
+    atomic_store_explicit(&s_user_scan_queued, false, memory_order_release);
+    user_scan_clear();
     provision_watchdog_disarm();
     pending_credentials_clear();
     board_station_change_init(&s_station_change, &s_station_ops);

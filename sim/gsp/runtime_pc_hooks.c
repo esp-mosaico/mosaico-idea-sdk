@@ -273,7 +273,15 @@ size_t mosaico_hw_network_scan_copy(mosaico_wifi_ap_t *out, size_t capacity) {
   return written;
 }
 
-void mosaico_hw_network_scan_request(void) {}
+static uint32_t s_scan_generation = 1u;
+
+void mosaico_hw_network_scan_request(void) {
+  if (++s_scan_generation == 0u) s_scan_generation = 1u;
+}
+
+uint32_t mosaico_hw_network_scan_generation(void) {
+  return s_scan_generation;
+}
 
 bool mosaico_hw_network_ssid(char *out, size_t capacity) {
   if (!out || capacity == 0) return false;

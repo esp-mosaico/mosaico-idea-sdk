@@ -211,7 +211,17 @@ static struct {
   wifi_config_t active, flash, ap;
   char world_password[65];      /* what "home" accepts */
   unsigned connects, disconnects, fail_connects;
+  unsigned fail_connect_not_started;
 } W;
+
+static struct {
+  bool has_entries;
+  bool in_progress;
+  bool stop_pending;
+  unsigned starts, stops;
+  unsigned busy_once;
+  uint32_t generation;
+} S;
 
 static void post_wifi(int32_t id, const void *data, size_t size) {
   (void)esp_event_post(WIFI_EVENT, id, data, size, 0);
@@ -250,6 +260,7 @@ esp_err_t esp_wifi_get_config(wifi_interface_t iface, wifi_config_t *config) {
 esp_err_t esp_wifi_connect(void) {
   assert(s_in_event_handler);
   W.connects++;
+  if (W.fail_connect_not_started) { W.fail_connect_not_started--; return ESP_ERR_WIFI_NOT_STARTED; }
   if (W.fail_connects) { W.fail_connects--; return ESP_FAIL; }
   W.connect_pending = true;
   return ESP_OK;
@@ -257,8 +268,9 @@ esp_err_t esp_wifi_connect(void) {
 esp_err_t esp_wifi_disconnect(void) {
   assert(s_in_event_handler);
   W.disconnects++;
+  const bool was_busy = W.associated || W.connect_pending;
   W.connect_pending = false;
-  if (!W.associated) return ESP_ERR_WIFI_NOT_CONNECT;
+  if (!was_busy) return ESP_ERR_WIFI_NOT_CONNECT;
   W.associated = false;
   post_disconnected(8);          /* ASSOC_LEAVE */
   return ESP_OK;
@@ -452,20 +464,44 @@ bool board_prov_http_start(httpd_handle_t *server) {
   return true;
 }
 const char *board_prov_http_station_home(void) { return H.station_home; }
-/* A scan cache that is already filled: provisioning skips the pre-scan. */
+/* Scan cache stub: defaults to pre-populated so legacy provisioning tests skip
+ * pre-scan, while user-scan tests can exercise real in-progress / busy states. */
 void board_prov_scan_init(void) {}
-bool board_prov_scan_has_entries(void) { return true; }
-void board_prov_scan_release(void) {}
-bool board_prov_scan_in_progress(void) { return false; }
-bool board_prov_scan_stop_pending(void) { return false; }
-void board_prov_scan_clear_stop_pending(void) {}
+bool board_prov_scan_has_entries(void) { return S.has_entries; }
+void board_prov_scan_release(void) { S.in_progress = false; }
+bool board_prov_scan_in_progress(void) { return S.in_progress; }
+bool board_prov_scan_stop_pending(void) { return S.stop_pending; }
+void board_prov_scan_clear_stop_pending(void) { S.stop_pending = false; }
 void board_prov_scan_request(void) {}
-esp_err_t board_prov_scan_start_station(void) { return ESP_OK; }
+esp_err_t board_prov_scan_start_station(void) {
+  assert(s_in_event_handler);
+  if (S.in_progress || S.stop_pending) return ESP_ERR_INVALID_STATE;
+  if (W.connect_pending || S.busy_once) {
+    if (S.busy_once) S.busy_once--;
+    return ESP_ERR_WIFI_STATE;
+  }
+  S.in_progress = true;
+  S.starts++;
+  return ESP_OK;
+}
 provision_scan_cache_t board_prov_scan_snapshot(void) { return (provision_scan_cache_t){0}; }
+uint32_t board_prov_scan_generation(void) { return S.generation; }
 void board_prov_scan_prescan(void) {}
-void board_prov_scan_stop(void) {}
+void board_prov_scan_stop(void) {
+  if (!S.in_progress) return;
+  S.in_progress = false;
+  S.stops++;
+}
 board_prov_scan_done_t board_prov_scan_done(const wifi_event_sta_scan_done_t *event) {
-  (void)event; return BOARD_PROV_SCAN_IGNORED;
+  (void)event;
+  if (S.stop_pending) {
+    S.stop_pending = false;
+    return BOARD_PROV_SCAN_STOP_DRAINED;
+  }
+  if (!S.in_progress) return BOARD_PROV_SCAN_IGNORED;
+  S.in_progress = false;
+  if (++S.generation == 0u) S.generation = 1u;
+  return BOARD_PROV_SCAN_FINISHED;
 }
 /* The session snapshot is stubbed; radio ownership still gates requests. */
 static bool s_session_owns_radio;
@@ -512,6 +548,8 @@ static void boot(const char *ssid, const char *password, bool provisioned) {
     pump();
   }
   memset(&W, 0, sizeof W);
+  memset(&S, 0, sizeof S);
+  S.has_entries = true;
   memset(&B, 0, sizeof B);
   const char *station_home = H.station_home;
   memset(&H, 0, sizeof H);
@@ -903,6 +941,8 @@ static void test_vibe_mode_shared_wifi_inheritance(void) {
     pump();
   }
   memset(&W, 0, sizeof W);
+  memset(&S, 0, sizeof S);
+  S.has_entries = true;
   memset(&B, 0, sizeof B);
   memset(s_handlers, 0, sizeof s_handlers);
   s_head = s_tail = 0;
@@ -944,6 +984,8 @@ static void test_vibe_mode_shared_wifi_inheritance(void) {
   assert(board_network_shutdown());
   pump();
   memset(&W, 0, sizeof W);
+  memset(&S, 0, sizeof S);
+  S.has_entries = true;
   memset(&B, 0, sizeof B);
   memset(s_handlers, 0, sizeof s_handlers);
   s_head = s_tail = 0;
@@ -984,6 +1026,110 @@ static void test_mdns_name_is_stable_across_networks(void) {
   assert(strcmp(initial, next) == 0);
 }
 
+/* User Wi-Fi scan must run on the owner event loop, drain an offline failing
+ * STA connection instead of failing with ESP_ERR_WIFI_STATE, suppress
+ * background reconnect during the scan, and resume reconnect when done. */
+static void test_user_scan_runs_on_owner_and_drains_offline_reconnect(void) {
+  boot("home", "home-password", true);
+  snprintf(W.world_password, sizeof W.world_password, "router-offline");
+  lose_connection();
+  advance_ms(1000);                             /* reconnect attempt in flight */
+  assert(W.connect_pending && !W.associated);
+  const unsigned connects_before = W.connects;
+
+  /* Public call only enqueues; no radio call happens on the caller thread. */
+  assert(mosaico_board_network_scan_request() == ESP_OK);
+  assert(mosaico_board_network_scan_request() == ESP_OK); /* coalesced */
+  assert(S.starts == 0 && W.disconnects == 0);
+
+  /* Delivering the event drains the dead STA attempt and starts the scan. */
+  pump();
+  assert(W.disconnects == 1 && !W.connect_pending);
+  assert(S.starts == 1 && S.in_progress);
+
+  /* Ordinary reconnect stays paused while the scan runs. */
+  advance_ms(2000);
+  assert(W.connects == connects_before);
+
+  /* Finishing the scan bumps the scan generation and resumes ordinary
+   * reconnect cleanly (2 s backoff after the first failed attempt). */
+  const uint32_t gen_before = mosaico_board_network_scan_generation();
+  wifi_event_sta_scan_done_t done = { .status = 0 };
+  post_wifi(WIFI_EVENT_SCAN_DONE, &done, sizeof done);
+  pump();
+  assert(!S.in_progress);
+  assert(mosaico_board_network_scan_generation() != gen_before);
+  advance_ms(2000);
+  assert(W.connects == connects_before + 1);
+  radio_answer();
+}
+
+/* An online station must never be disconnected just to serve a Wi-Fi scan. */
+static void test_user_scan_online_never_disconnects(void) {
+  boot("home", "home-password", true);
+  assert(state() == MOSAICO_BOARD_NETWORK_ONLINE);
+  S.busy_once = 1;
+  assert(mosaico_board_network_scan_request() == ESP_OK);
+  pump();
+  assert(W.disconnects == 0 && W.associated && S.starts == 0);
+  advance_ms(250);
+  assert(W.disconnects == 0 && W.associated && S.starts == 1 && S.in_progress);
+  wifi_event_sta_scan_done_t done = { .status = 0 };
+  post_wifi(WIFI_EVENT_SCAN_DONE, &done, sizeof done);
+  pump();
+  assert(!S.in_progress && W.associated);
+}
+
+/* A user scan requested while provisioning cleanup is draining runs as soon as
+ * cleanup completes instead of being silently dropped. */
+static void test_user_scan_during_cleanup_runs_after_cleanup(void) {
+  boot("home", "home-password", true);
+  open_setup();
+  H.hold_stop = true;
+  board_prov_stop();
+  pump();
+  for (int i = 0; i < 2000 && !H.stopping; i++) usleep(1000);
+  assert(H.stopping);
+  assert(mosaico_board_network_scan_request() == ESP_OK);
+  pump();
+  assert(S.starts == 0);
+  H.hold_stop = false;
+  settle_cleanup();
+  assert(S.starts == 1 && S.in_progress);
+  wifi_event_sta_scan_done_t done = { .status = 0 };
+  post_wifi(WIFI_EVENT_SCAN_DONE, &done, sizeof done);
+  pump();
+}
+
+/* Starting a station change stops any active scan before touching STA. */
+static void test_station_change_stops_active_scan(void) {
+  boot("home", "home-password", true);
+  assert(mosaico_board_network_scan_request() == ESP_OK);
+  pump();
+  assert(S.in_progress && S.stops == 0);
+  submit("home", "home-password");
+  assert(S.stops == 1 && !S.in_progress);
+  radio_answer();
+  assert(B.wifi_change == MOSAICO_WIFI_CHANGE_CONNECTED);
+}
+
+/* Switching from pure SoftAP to STA may return ESP_ERR_WIFI_NOT_STARTED before
+ * STA_START fires; provisioning must wait without burning connect attempt 1. */
+static void test_setup_ap_to_sta_waits_for_sta_start(void) {
+  boot("", "", false);
+  open_setup();
+  /* Both the immediate connect at ACK_HOLD (250 ms) and the next 250 ms
+   * watchdog tick return NOT_STARTED until STA_START arrives. */
+  W.fail_connect_not_started = 2;
+  submit("home", "home-password");
+  assert(W.connects == 2 && !W.connect_pending && B.prov_step != 4);
+  post_wifi(WIFI_EVENT_STA_START, NULL, 0);
+  pump();
+  assert(W.connects == 3 && W.connect_pending);
+  radio_answer();
+  assert(B.provisioned && B.prov_step == 3 && portal() == PORTAL_STATE_SUCCESS);
+}
+
 int main(void) {
   test_mdns_name_is_stable_across_networks();
   test_boot_joins_the_verified_network();
@@ -1002,7 +1148,12 @@ int main(void) {
   test_setup_preempts_a_station_change();
   test_invalid_credentials_are_refused();
   test_station_page_follows_the_address();
+  test_user_scan_runs_on_owner_and_drains_offline_reconnect();
+  test_user_scan_online_never_disconnects();
+  test_user_scan_during_cleanup_runs_after_cleanup();
+  test_station_change_stops_active_scan();
+  test_setup_ap_to_sta_waits_for_sta_start();
   assert(board_network_shutdown());
-  puts("network owner: 16 behavioral tests passed");
+  puts("network owner: 21 behavioral tests passed");
   return 0;
 }

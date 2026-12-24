@@ -55,6 +55,8 @@ typedef enum {
     BOARD_NETWORK_EVENT_STATION_CHANGE_TICK,
     BOARD_NETWORK_EVENT_REASSOCIATE,
     BOARD_NETWORK_EVENT_STATION_RECONNECT_TICK,
+    BOARD_NETWORK_EVENT_USER_SCAN_REQUEST,
+    BOARD_NETWORK_EVENT_USER_SCAN_TICK,
 } board_network_event_id_t;
 
 /* The APPLY_CREDENTIALS and STATION_CHANGE payload: validated credentials. */
@@ -200,6 +202,7 @@ const char *board_prov_http_station_home(void);
 void board_prov_scan_init(void);
 /* The last scan's networks, copied whole (any task). */
 provision_scan_cache_t board_prov_scan_snapshot(void);
+uint32_t board_prov_scan_generation(void);
 bool board_prov_scan_has_entries(void);
 /* Free the cache; a scan in flight is forgotten, a pending stop is not. */
 void board_prov_scan_release(void);

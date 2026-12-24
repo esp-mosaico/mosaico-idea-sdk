@@ -280,7 +280,8 @@ void chrome_panel_tick(uint32_t now) {
   mosaico_ui_panel_hint(hint_running);
   /* A full-screen system overlay owns the screen: no pull may open the
    * sheet under it, where it would take the overlay's taps. */
-  mosaico_ui_panel_pullable(!chrome_guide_visible() &&
+  mosaico_ui_panel_pullable(!R.st.boot_stage &&
+                            !chrome_guide_visible() &&
                             !runtime_voice_activation_visible() &&
                             !runtime_pairing_visible() &&
                             !runtime_product_modal());

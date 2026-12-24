@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+## 0.9.1 — 2026-12-24
+
+Wi-Fi provisioning reliability and setup UI polish verified on ESP32-S31 hardware:
+
+- **Owner-serialized Wi-Fi scanning & offline reconnect drain (`board_network.c`, `board_prov_scan.c`)**:
+  Moved `mosaico_board_network_scan_request()` onto the `BOARD_NETWORK_EVENTS` owner loop with coalescing instead of calling `esp_wifi_scan_start()` directly from the GSP render task. When the station is offline and blocked in an auto-reconnect loop (`ESP_ERR_WIFI_STATE`), the owner pauses background reconnect, drains the failing attempt via `esp_wifi_disconnect()` (never disconnecting an online station), retries until the scan finishes or times out, queues post-cleanup scans across `PROV_PHASE_CLEANUP`, and aborts in-flight scans before `station_change_request()`.
+- **Atomic scan generation guard (`mosaico_board_network_scan_generation`, `mosaico_runtime_wifi_setup.c`)**:
+  Added a lock-free monotonic scan generation counter so manual rescans (`↻`) and picker re-entry wait for a fresh scan completion (or timeout) instead of flashing stale cached rows that reorder underneath a tap.
+- **SoftAP-to-STA flash persistence & transition resilience (`board_network.c`)**:
+  Explicitly restored `WIFI_STORAGE_FLASH` in `apply_pending_credentials()` and handled `ESP_ERR_WIFI_NOT_STARTED` / `ESP_ERR_WIFI_STATE` across SoftAP→STA transitions without consuming connect attempts or tripping the provisioning watchdog.
+- **Direct phone QR provisioning & R60-safe picker layout (`boot.json`, `mosaico_ui_gsp_boot.c`, `mosaico_runtime_panel.c`)**:
+  Sized the Wi-Fi picker list to 3 full rows (`264 px`, eliminating row-4 slicing), added bilingual empty-list feedback (`暂无可用网络` / `No networks found`), added a direct R60-safe bottom `"用手机扫码配网"` / `"Set up on phone"` button that opens SoftAP QR even when no APs are scanned, regenerated `font_manifest.json`, and blocked Control Center pull-down while `boot_stage != 0`.
+- **Regression tests**: Expanded `sim/test_network_owner.c` to 21 behavioral tests and extended `sim/gsp/runtime_setup.script` for direct phone QR entry and cleanup flows.
+
 ## 0.9.0 — 2026-12-18
 
 Initial open-source release of **Mosaico IDEA SDK (`mosaico-idea-sdk`)** for

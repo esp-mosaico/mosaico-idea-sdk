@@ -23,6 +23,17 @@ wait 500
 expect_setup 1
 capture wifi_explicit
 setup 2 0
+down 240 430
+wait 70
+up 240 430
+wait 350
+capture wifi_phone_direct
+setup_back
+wait 400
+expect_setup 0
+setup 1 1
+wait 500
+expect_setup 1
 down 130 124
 wait 70
 up 130 124

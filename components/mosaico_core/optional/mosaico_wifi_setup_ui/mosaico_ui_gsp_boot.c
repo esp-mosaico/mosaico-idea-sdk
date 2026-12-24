@@ -56,6 +56,7 @@ enum {
   V_RETRY, V_RETRY_ZH, V_RETRY_EN, V_FAIL_WAIT,
   V_PICK_BUSY_ZH, V_PICK_BUSY_EN,
   V_PICK_IDLE_ZH, V_PICK_IDLE_EN, V_PICK_PANEL, V_PICK_LIST, V_PICK_LIST_SAFE,
+  V_PICK_EMPTY_ZH, V_PICK_EMPTY_EN, V_PICK_PHONE_ZH, V_PICK_PHONE_EN,
   V_TYPE_JOIN_ON, V_TYPE_HINT_ZH, V_TYPE_HINT_EN,
   V_LINK_SEG0, V_STAGE0 = V_LINK_SEG0 + 12, V_COUNT = V_STAGE0 + 3 * STAGE_COUNT,
 };
@@ -74,6 +75,8 @@ static const visible_fn k_visible[V_STAGE0] = {
   gsp_system_boot_pick_idle_zh_set_visible, gsp_system_boot_pick_idle_en_set_visible,
   gsp_system_boot_pick_panel_set_visible, gsp_system_boot_pick_list_set_visible,
   gsp_system_boot_pick_list_safe_set_visible,
+  gsp_system_boot_pick_empty_zh_set_visible, gsp_system_boot_pick_empty_en_set_visible,
+  gsp_system_boot_pick_phone_zh_set_visible, gsp_system_boot_pick_phone_en_set_visible,
   gsp_system_boot_type_join_on_set_visible,
   gsp_system_boot_type_hint_zh_set_visible, gsp_system_boot_type_hint_en_set_visible,
   gsp_system_boot_link_seg0_set_visible, gsp_system_boot_link_seg1_set_visible,
@@ -161,11 +164,16 @@ static void apply(void) {
   show(V_PICK_IDLE_ZH, s.nets_ready);
   show(V_PICK_IDLE_EN, s.nets_ready);
   const bool networks = s.shown && !s.hiding && pick && s.nets_ready;
-  show(V_PICK_PANEL, networks);
+  const bool pick_empty = networks && s.net_count == 0;
+  show(V_PICK_PANEL, networks && !pick_empty);
+  show(V_PICK_EMPTY_ZH, pick_empty);
+  show(V_PICK_EMPTY_EN, pick_empty);
+  show(V_PICK_PHONE_ZH, zh);
+  show(V_PICK_PHONE_EN, en);
   /* Native List rows are a runtime overlay, so hiding their authored boot
    * ancestors alone does not retire the recycled rows. */
-  show(V_PICK_LIST, networks && !s.safe_inset);
-  show(V_PICK_LIST_SAFE, networks && s.safe_inset);
+  show(V_PICK_LIST, networks && !pick_empty && !s.safe_inset);
+  show(V_PICK_LIST_SAFE, networks && !pick_empty && s.safe_inset);
   const bool typed = s.type_len > 0;
   show(V_TYPE_JOIN_ON, s.type_len >= 8);
   show(V_TYPE_HINT_ZH, !typed);
@@ -336,12 +344,12 @@ static gsp_err_t net_row(esp_gsp_handle_t ui, esp_gsp_row_t row, uint32_t item, 
 /* The list's scrolling is the runtime's: a clear rect above the list takes
  * the touches, so the offset, the thumb, the coast after release and the row
  * under the finger all come from one place. Four and a half rows show. */
-enum { NET_ROW_H = 88, NET_VIEW_H = 400, NET_LIST_Y = 80, NET_SLOP = 8 };
-enum { NET_THUMB_Y = 88, NET_THUMB_TRACK = 360, NET_THUMB_MIN = 28, NET_THUMB_MAX = 64 };
+enum { NET_ROW_H = 88, NET_VIEW_H = 264, NET_LIST_Y = 80, NET_SLOP = 8 };
+enum { NET_THUMB_Y = 88, NET_THUMB_TRACK = 248, NET_THUMB_MIN = 28, NET_THUMB_MAX = 64 };
 #define NET_FRICTION_PER_MS 0.996f
 #define NET_COAST_MIN 0.02f        /* px per ms */
 
-static int net_view_height(void) { return s.safe_inset ? 352 : NET_VIEW_H; }
+static int net_view_height(void) { return NET_VIEW_H; }
 
 static void net_bind(void) {
   const unsigned index = s.safe_inset ? 1u : 0u;
@@ -392,7 +400,7 @@ static void net_thumb(void) {
   const int max_off = networks_visible() ? net_max_offset() : 0;
   CALL(gsp_system_boot_pick_scroll_thumb_set_visible(s.ui, max_off > 0), "boot network scroll");
   if (max_off <= 0) return;
-  const int track = s.safe_inset ? 328 : NET_THUMB_TRACK;
+  const int track = NET_THUMB_TRACK;
   const int height = net_view_height();
   int thumb = track * height / (max_off + height);
   if (thumb < NET_THUMB_MIN) thumb = NET_THUMB_MIN;

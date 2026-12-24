@@ -242,6 +242,11 @@ void mosaico_hw_network_scan_request(void)
     (void)mosaico_board_network_scan_request();
 }
 
+uint32_t mosaico_hw_network_scan_generation(void)
+{
+    return mosaico_board_network_scan_generation();
+}
+
 /* The station page answers at the bare address: "/" redirects to it. */
 bool mosaico_hw_network_station_page(char *out, size_t capacity)
 {

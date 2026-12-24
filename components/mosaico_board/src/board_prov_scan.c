@@ -14,6 +14,7 @@
  */
 #include "board_network_internal.h"
 
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -62,8 +63,23 @@ static void scan_tap_snapshot(mosaico_board_wifi_scan_tap_t *out, void **out_ctx
 static provision_scan_cache_t *s_scan_cache;
 static StaticSemaphore_t s_scan_cache_lock_storage;
 static SemaphoreHandle_t s_scan_cache_lock;
+static _Atomic uint32_t s_scan_generation;
 static bool s_scan_in_progress;
 static bool s_scan_stop_pending;
+
+static uint32_t scan_generation_bump(void)
+{
+    uint32_t next = atomic_load_explicit(&s_scan_generation,
+                                         memory_order_relaxed) + 1u;
+    if (next == 0u) next = 1u;
+    atomic_store_explicit(&s_scan_generation, next, memory_order_release);
+    return next;
+}
+
+uint32_t board_prov_scan_generation(void)
+{
+    return atomic_load_explicit(&s_scan_generation, memory_order_acquire);
+}
 
 void board_prov_scan_init(void)
 {
@@ -239,11 +255,11 @@ void board_prov_scan_stop(void)
 static void scan_cache_record_empty(void)
 {
     scan_cache_lock();
+    const uint32_t gen = scan_generation_bump();
     if (s_scan_cache != NULL) {
         s_scan_cache->count = 0;
         s_scan_cache->last_scan_us = esp_timer_get_time();
-        s_scan_cache->generation++;
-        if (s_scan_cache->generation == 0) s_scan_cache->generation++;
+        s_scan_cache->generation = gen;
     }
     scan_cache_unlock();
 }
@@ -410,13 +426,13 @@ board_prov_scan_done_t board_prov_scan_done(const wifi_event_sta_scan_done_t *ev
     sort_scan_aps_by_ssid(filtered, filtered_count);
 
     scan_cache_lock();
+    const uint32_t gen = scan_generation_bump();
     if (s_scan_cache != NULL) {
         memcpy(s_scan_cache->aps, filtered,
                filtered_count * sizeof(filtered[0]));
         s_scan_cache->count = filtered_count;
         s_scan_cache->last_scan_us = esp_timer_get_time();
-        s_scan_cache->generation++;
-        if (s_scan_cache->generation == 0) s_scan_cache->generation++;
+        s_scan_cache->generation = gen;
     }
     scan_cache_unlock();
     ESP_LOGI(TAG, "SoftAP Wi-Fi scan cached %u of %u networks",

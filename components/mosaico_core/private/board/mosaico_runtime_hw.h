@@ -115,6 +115,7 @@ typedef struct {
 } mosaico_wifi_ap_t;
 extern size_t mosaico_hw_network_scan_copy(mosaico_wifi_ap_t *out, size_t capacity);
 extern void mosaico_hw_network_scan_request(void);
+extern uint32_t mosaico_hw_network_scan_generation(void);
 /* The configured station network's SSID; false when there is none. */
 extern bool mosaico_hw_network_ssid(char *out, size_t capacity);
 /* The address of the product's page on the joined network ("10.18.40.42"),

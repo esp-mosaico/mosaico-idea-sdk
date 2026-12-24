@@ -1413,7 +1413,7 @@
       "x": 0,
       "y": 80,
       "w": 480,
-      "h": 400,
+      "h": 264,
       "name": "boot_pick_panel",
       "parent_name": "boot_pick",
       "hidden": true,
@@ -1426,7 +1426,7 @@
       "x": 0,
       "y": 0,
       "w": 480,
-      "h": 400,
+      "h": 264,
       "bg_color": "#000000",
       "events": [
         {
@@ -1443,7 +1443,7 @@
       "x": 0,
       "y": 0,
       "w": 468,
-      "h": 400,
+      "h": 264,
       "item_height": 88,
       "row_template": "boot_pick_row",
       "item_count": 12,
@@ -1462,7 +1462,7 @@
       "x": 0,
       "y": 0,
       "w": 468,
-      "h": 352,
+      "h": 264,
       "item_height": 88,
       "row_template": "boot_pick_row_safe",
       "item_count": 12,
@@ -1486,7 +1486,7 @@
       "y": {
         "default": 88,
         "min": 88,
-        "max": 444
+        "max": 316
       },
       "w": 4,
       "h": {
@@ -1498,6 +1498,88 @@
       "bg_color": "#94929C",
       "hidden": true,
       "bind": "boot_pick_scroll_thumb_visible",
+      "bind_target": "visible"
+    },
+    {
+      "type": "label",
+      "parent_name": "boot_pick_zh",
+      "x": 40,
+      "y": 200,
+      "w": 400,
+      "font": "mosaico_body_24",
+      "fg_color": "#94929C",
+      "text_align": "center",
+      "text": "暂无可用网络",
+      "name": "boot_pick_empty_zh",
+      "hidden": true,
+      "bind": "boot_pick_empty_zh_visible",
+      "bind_target": "visible"
+    },
+    {
+      "type": "label",
+      "parent_name": "boot_pick_en",
+      "x": 40,
+      "y": 200,
+      "w": 400,
+      "font": "mosaico_body_24",
+      "fg_color": "#94929C",
+      "text_align": "center",
+      "text": "No networks found",
+      "name": "boot_pick_empty_en",
+      "hidden": true,
+      "bind": "boot_pick_empty_en_visible",
+      "bind_target": "visible"
+    },
+    {
+      "type": "button",
+      "parent_name": "boot_pick",
+      "x": 36,
+      "y": 384,
+      "w": 408,
+      "h": 60,
+      "radius": 18,
+      "bg_color": "#181818",
+      "events": [
+        {
+          "event": "click",
+          "action": "call",
+          "callback": "boot_net_phone"
+        }
+      ],
+      "name": "boot_pick_phone_btn"
+    },
+    {
+      "type": "label",
+      "parent_name": "boot_pick",
+      "x": 36,
+      "y": 400,
+      "w": 408,
+      "font": "mosaico_body_24",
+      "fg_color": {
+        "theme": "accent"
+      },
+      "text_align": "center",
+      "text": "用手机扫码配网",
+      "name": "boot_pick_phone_zh",
+      "hidden": true,
+      "bind": "boot_pick_phone_zh_visible",
+      "bind_target": "visible"
+    },
+    {
+      "type": "label",
+      "parent_name": "boot_pick",
+      "x": 36,
+      "y": 400,
+      "w": 408,
+      "font": "mosaico_body_24",
+      "fg_color": {
+        "theme": "accent"
+      },
+      "text_align": "center",
+      "text": "Set up on phone",
+      "name": "boot_pick_phone_en",
+      "hidden": true,
+      "bind": "boot_pick_phone_en_visible",
       "bind_target": "visible"
     },
     {

@@ -388,6 +388,13 @@ size_t mosaico_board_network_scan_copy(mosaico_board_wifi_ap_t *out, size_t capa
 esp_err_t mosaico_board_network_scan_request(void);
 
 /**
+ * Monotonic generation counter incremented whenever a station scan completes
+ * (any task, lock-free). Callers can distinguish a fresh result from cached
+ * entries written by an earlier scan.
+ */
+uint32_t mosaico_board_network_scan_generation(void);
+
+/**
  * Show a six-digit pairing code full screen (any task), for a client that
  * must prove it can see the device, until timeout_ms, hide, or the device's
  * Cancel. The handler (UI task, keep it short) learns that the card ended on
