@@ -1,6 +1,6 @@
 # Mosaico IDEA SDK (`mosaico-idea-sdk`)
 
-ESP32-S31 reference firmware v0.9.3, a shared ESP-IDF system layer for
+ESP32-S31 reference firmware v0.9.4, a shared ESP-IDF system layer for
 480×480 Mosaico IDEA products. ESP-GSP runs the same system scene on hardware and
 in the simulator. Products provide ABI 3 scenes, content, data and callbacks.
 

@@ -28,7 +28,7 @@
 extern "C" {
 #endif
 
-#define MOSAICO_FW_VERSION       "0.9.3"
+#define MOSAICO_FW_VERSION       "0.9.4"
 #define MOSAICO_FW_BEHAVIOR_REF  "esp-mosaico-resolved-480 4.0.0 / sha256:2f57d3afc5bb35ce9d3803e316aaffb24ad4987a86b61a8b0d899449dcf2333f"
 
 /* Reason codes for mosaico_state_t.off_reason. Append only. */

@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+## 0.9.4 — 2026-12-25
+
+Sustained ESP32-S31 streaming audio/Wi-Fi hardening, best-RSSI multi-AP association, and multi-Wi-Fi priority management APIs verified on hardware:
+
+- **Multi-Wi-Fi profile management & best-RSSI association (`mosaico_board_product.h`, `board_network.c`, `board_prov_scan.c`, `board_vibe_shared.c`)**:
+  - Added multi-network `sysmeta` storage, remembered-list enumeration, priority promotion, and per-SSID forget APIs matching Vibe Mode.
+  - Enforced `WIFI_ALL_CHANNEL_SCAN` + `WIFI_CONNECT_AP_BY_SIGNAL` on both new and existing stored STA credentials so multi-AP enterprise/mesh SSIDs always associate with the strongest nearby BSSID instead of stalling on a distant weak AP.
+  - Added ESP32-S31 STA HT (`11b/g/n`) protocol cap for low-jitter streaming throughput and logged connected AP channel, RSSI, and BSSID on `IP_EVENT_STA_GOT_IP`.
+- **Zero-stutter I2S/ES8311 audio & native 16 kHz stream fast path (`board_product_audio.c`, `board_audio.c`, `mosaico_audio.c`)**:
+  - Raised `mosaico_paudio` priority (`6 → 8` on Core 0) with a `>45 ms` I2S period-gap diagnostic guard, moved the `2.5 KiB` stereo play buffer to internal RAM (with PSRAM fallback), and added a bounded 5×20 ms retry loop in `set_speaker_mute_locked()` for shared I2C0 contention with BMM150.
+  - Added a direct `memcpy` fast path in `mosaico_audio_stream_write_resample()` for native `16000 Hz` mono PCM streams to minimize audio mutex hold time.
+- **Native ESP32-S31 Wi-Fi/AMPDU sdkconfig verification (`tools/verify_sdkconfig.py`)**:
+  - Updated `verify_sdkconfig.py` to permit higher native ESP32-S31 `CONFIG_ESP_WIFI_*` RX/TX buffer profiles and bounded `AMPDU_RX` (`RX_BA_WIN` in `2..16`) while retaining strict bounds checking and legacy ESP-Hosted S3 NimBLE guards.
+- **Host simulator & regression tests**: Updated `sim/network_host/esp_wifi_types.h`, `sim/test_network_owner.c`, and `sim/test_board_store.c` (`mosaico_network_owner_test`, `mosaico_audio_test`, `mosaico_board_store_test`, `iris_sdkconfig`, and `test_product_tooling.py` 153/153 pass).
+
 ## 0.9.3 — 2026-12-24
 
 Vibe Mode `sysmeta` Wi-Fi credential sharing, full-NVS boot resilience, and direct in-app Wi-Fi Settings APIs verified on ESP32-S31 hardware:
