@@ -396,7 +396,27 @@ static void test_vibe_shared_inheritance(unsigned step) {
     assert(!strcmp(profiles[1].ssid, "AppNetwork") && !strcmp(profiles[1].password, "app-pass-890"));
     assert(!strcmp(profiles[2].ssid, "VibeHome") && !strcmp(profiles[2].password, "vibe-secret-123"));
 
-    /* Clearing shared Wi-Fi removes wifi credentials while keeping user shared keys. */
+    /* Promoting #3 ("VibeHome") moves it to slot 0 and updates shared wifi_ssid. */
+    assert(board_store_promote_shared_wifi("VibeHome"));
+    assert(board_store_read_shared_wifi_profiles(profiles) == 3u);
+    assert(!strcmp(profiles[0].ssid, "VibeHome") && !strcmp(profiles[0].password, "vibe-secret-123"));
+    assert(!strcmp(profiles[1].ssid, "SecondNet"));
+    assert(!strcmp(profiles[2].ssid, "AppNetwork"));
+    assert(board_store_read_shared_wifi(ssid, pass) && !strcmp(ssid, "VibeHome"));
+
+    /* Removing an inactive network ("SecondNet") preserves #1 ("VibeHome") and #3 ("AppNetwork"). */
+    assert(board_store_remove_shared_wifi("SecondNet", false));
+    assert(board_store_read_shared_wifi_profiles(profiles) == 2u);
+    assert(!strcmp(profiles[0].ssid, "VibeHome") && !strcmp(profiles[1].ssid, "AppNetwork"));
+    assert(board_store_read_shared_wifi(ssid, pass) && !strcmp(ssid, "VibeHome"));
+
+    /* Removing the active network with clear_active_shared=true clears shared/wifi_ssid
+     * while keeping remaining remembered network ("AppNetwork") in sysmeta/wifi! */
+    assert(board_store_remove_shared_wifi("VibeHome", true));
+    assert(board_store_read_shared_wifi_profiles(profiles) == 1u);
+    assert(!strcmp(profiles[0].ssid, "AppNetwork"));
+
+    /* Clearing shared Wi-Fi removes all wifi credentials while keeping user shared keys. */
     assert(board_store_clear_shared_wifi());
     assert(!board_store_read_shared_wifi(ssid, pass));
     char kept[64] = {0};

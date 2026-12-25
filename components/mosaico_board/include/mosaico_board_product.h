@@ -378,11 +378,20 @@ typedef enum {
 
 esp_err_t mosaico_board_network_connect_request(const char *ssid, const char *password);
 
+#define MOSAICO_BOARD_WIFI_REMEMBERED_MAX 4u
+
 /**
  * True if `ssid` is present in Vibe Mode's shared remembered Wi-Fi profiles
  * (any task). Safe to call from UI render/input tasks.
  */
 bool mosaico_board_network_is_remembered(const char *ssid);
+
+/**
+ * Copy Vibe Mode's shared remembered Wi-Fi SSIDs (up to
+ * MOSAICO_BOARD_WIFI_REMEMBERED_MAX) in MRU / auto-connect priority order
+ * (index 0 is highest priority). Safe to call from any task.
+ */
+size_t mosaico_board_network_remembered_copy(char out_ssids[][33], size_t capacity);
 
 /**
  * Read the latest completed station credential change outcome (any task,
@@ -392,11 +401,24 @@ bool mosaico_board_network_change_snapshot(
     uint32_t *out_seq, mosaico_board_wifi_change_status_t *out_status);
 
 /**
- * Forget saved Wi-Fi credentials in both Vibe Mode shared `sysmeta` (only
- * Wi-Fi keys; custom shared keys and preferences stay intact) and local NVS,
+ * Forget the currently active Wi-Fi network in Vibe Mode shared `sysmeta`
+ * (preserving other remembered networks, custom shared keys, and preferences)
  * and disconnect the station (any task).
  */
 esp_err_t mosaico_board_network_forget(void);
+
+/**
+ * Forget a specific remembered SSID (`ssid == NULL` or empty forgets the
+ * currently active SSID). Forgetting an inactive remembered SSID removes it
+ * from the remembered pool without disrupting the active connection.
+ */
+esp_err_t mosaico_board_network_forget_ssid(const char *ssid);
+
+/**
+ * Promote an already-remembered SSID to slot 0 (highest auto-connect priority)
+ * in both runtime memory and Vibe Mode's shared `sysmeta` partition (any task).
+ */
+esp_err_t mosaico_board_network_promote_ssid(const char *ssid);
 
 /**
  * Copy the station scan cache (any task), in SSID order. secured is false for

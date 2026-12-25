@@ -475,6 +475,43 @@ bool board_store_write_shared_wifi(const char *ssid, const char *password) {
   B.shared_wifi_synced = true;
   return true;
 }
+bool board_store_remove_shared_wifi(const char *ssid, bool clear_active_shared) {
+  if (!ssid || !ssid[0]) return board_store_clear_shared_wifi();
+  if (strcmp(B.shared_ssid, ssid) == 0 || clear_active_shared) {
+    memset(B.shared_ssid, 0, sizeof B.shared_ssid);
+    memset(B.shared_password, 0, sizeof B.shared_password);
+  }
+  for (size_t i = 0; i < B.extra_profile_count; i++) {
+    if (strcmp(B.extra_profiles[i].ssid, ssid) == 0) {
+      for (size_t j = i; j + 1 < B.extra_profile_count; j++) {
+        B.extra_profiles[j] = B.extra_profiles[j + 1];
+      }
+      memset(&B.extra_profiles[--B.extra_profile_count], 0, sizeof B.extra_profiles[0]);
+      break;
+    }
+  }
+  B.shared_wifi_synced = true;
+  return true;
+}
+bool board_store_promote_shared_wifi(const char *ssid) {
+  if (!ssid || !ssid[0]) return false;
+  if (strcmp(B.shared_ssid, ssid) == 0) return true;
+  for (size_t i = 0; i < B.extra_profile_count; i++) {
+    if (strcmp(B.extra_profiles[i].ssid, ssid) == 0) {
+      board_wifi_profile_t prev = {0};
+      snprintf(prev.ssid, sizeof prev.ssid, "%s", B.shared_ssid);
+      snprintf(prev.password, sizeof prev.password, "%s", B.shared_password);
+      snprintf(B.shared_ssid, sizeof B.shared_ssid, "%s", B.extra_profiles[i].ssid);
+      snprintf(B.shared_password, sizeof B.shared_password, "%s", B.extra_profiles[i].password);
+      if (prev.ssid[0]) {
+        B.extra_profiles[i] = prev;
+      }
+      B.shared_wifi_synced = true;
+      return true;
+    }
+  }
+  return false;
+}
 bool board_store_clear_shared_wifi(void) {
   memset(B.shared_ssid, 0, sizeof B.shared_ssid);
   memset(B.shared_password, 0, sizeof B.shared_password);
@@ -1522,13 +1559,74 @@ static void test_public_remembered_status_and_forget(void) {
   assert(mosaico_board_network_change_snapshot(&seq1, &st));
   assert(seq1 == seq0 + 1u && st == MOSAICO_BOARD_WIFI_CHANGE_CONNECTED);
 
-  /* Forget clears both Vibe shared sysmeta and local flash, and disconnects. */
+  /* Public multi-Wi-Fi list, promote priority, and per-SSID vs active forget. */
+  if (board_network_ready()) {
+    assert(board_network_shutdown());
+    pump();
+  }
+  memset(&W, 0, sizeof W);
+  memset(&S, 0, sizeof S);
+  S.has_entries = true;
+  memset(&B, 0, sizeof B);
+  memset(s_handlers, 0, sizeof s_handlers);
+  s_head = s_tail = 0;
+  s_cleanup_done_events = 0;
+  s_cleanup_settled = 0;
+  snprintf(B.shared_ssid, sizeof B.shared_ssid, "home");
+  snprintf(B.shared_password, sizeof B.shared_password, "home-password");
+  snprintf(B.extra_profiles[0].ssid, sizeof B.extra_profiles[0].ssid, "office");
+  snprintf(B.extra_profiles[0].password, sizeof B.extra_profiles[0].password, "office-pass");
+  snprintf(B.extra_profiles[1].ssid, sizeof B.extra_profiles[1].ssid, "phone-ap");
+  snprintf(B.extra_profiles[1].password, sizeof B.extra_profiles[1].password, "phone-pass");
+  B.extra_profile_count = 2;
+  snprintf(W.world_password, sizeof W.world_password, "home-password");
+  assert(board_network_init(NULL));
+  pump();
+  radio_answer();
+  assert(state() == MOSAICO_BOARD_NETWORK_ONLINE);
+
+  char list[MOSAICO_BOARD_WIFI_REMEMBERED_MAX][33] = {{0}};
+  assert(mosaico_board_network_remembered_copy(list, MOSAICO_BOARD_WIFI_REMEMBERED_MAX) == 3u);
+  assert(!strcmp(list[0], "home") && !strcmp(list[1], "office") && !strcmp(list[2], "phone-ap"));
+
+  /* Promote "phone-ap" to priority #1 without dropping active "home" link. */
+  assert(mosaico_board_network_promote_ssid("phone-ap") == ESP_OK);
+  pump();
+  assert(mosaico_board_network_remembered_copy(list, MOSAICO_BOARD_WIFI_REMEMBERED_MAX) == 3u);
+  assert(!strcmp(list[0], "phone-ap") && !strcmp(list[1], "home") && !strcmp(list[2], "office"));
+  assert(state() == MOSAICO_BOARD_NETWORK_ONLINE);
+
+  /* Routine DHCP renewal on "home" must NOT silently undo the user's promote of "phone-ap". */
+  ip_event_got_ip_t renew = {0};
+  renew.ip_info.ip.addr = 0x0501a8c0u;
+  assert(esp_event_post(IP_EVENT, IP_EVENT_STA_GOT_IP, &renew, sizeof renew, 0) == ESP_OK);
+  pump();
+  assert(mosaico_board_network_remembered_copy(list, MOSAICO_BOARD_WIFI_REMEMBERED_MAX) == 3u);
+  assert(!strcmp(list[0], "phone-ap") && !strcmp(list[1], "home") && !strcmp(list[2], "office"));
+
+  /* Forgetting inactive "office" keeps active "home" online and keeps "phone-ap". */
+  assert(mosaico_board_network_forget_ssid("office") == ESP_OK);
+  pump();
+  assert(state() == MOSAICO_BOARD_NETWORK_ONLINE);
+  assert(!mosaico_board_network_is_remembered("office"));
+  assert(mosaico_board_network_remembered_copy(list, MOSAICO_BOARD_WIFI_REMEMBERED_MAX) == 2u);
+
+  /* Forgetting active "home" disconnects while preserving "phone-ap" in saved pool! */
   assert(mosaico_board_network_forget() == ESP_OK);
   pump();
-  assert(!mosaico_board_network_is_remembered("home"));
-  assert(!board_network_has_credentials());
-  assert(B.shared_ssid[0] == '\0' && !B.provisioned);
   assert(state() == MOSAICO_BOARD_NETWORK_OFFLINE);
+  assert(!board_network_has_credentials() && B.provisioned);
+  assert(!mosaico_board_network_is_remembered("home"));
+  assert(mosaico_board_network_is_remembered("phone-ap"));
+  assert(mosaico_board_network_remembered_copy(list, MOSAICO_BOARD_WIFI_REMEMBERED_MAX) == 1u);
+  assert(!strcmp(list[0], "phone-ap"));
+
+  /* Forgetting the last remaining network while offline clears provisioned flag too. */
+  assert(mosaico_board_network_forget_ssid("phone-ap") == ESP_OK);
+  pump();
+  assert(!mosaico_board_network_is_remembered("phone-ap"));
+  assert(!board_network_has_credentials() && !B.provisioned);
+  assert(mosaico_board_network_remembered_copy(list, MOSAICO_BOARD_WIFI_REMEMBERED_MAX) == 0u);
   assert(board_network_shutdown());
   pump();
 }

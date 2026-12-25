@@ -143,6 +143,8 @@ size_t board_store_read_shared_wifi_profiles(
 bool board_store_read_shared_wifi(char ssid[33], char password[65]);
 bool board_store_has_shared_wifi(void);
 bool board_store_write_shared_wifi(const char *ssid, const char *password);
+bool board_store_remove_shared_wifi(const char *ssid, bool clear_active_shared);
+bool board_store_promote_shared_wifi(const char *ssid);
 bool board_store_clear_shared_wifi(void);
 bool board_store_shared_wifi_was_synced(void);
 esp_err_t board_store_factory_reset(void);

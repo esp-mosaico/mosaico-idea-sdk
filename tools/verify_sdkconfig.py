@@ -140,7 +140,6 @@ FORBIDDEN = {
     "CONFIG_MOSAICO_WAKE_SPEECH_BARGE_ENABLE",
     "CONFIG_MOSAICO_WAKE_BARGE_CORRELATION_TELEMETRY",
     "CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER",
-    "CONFIG_ESP_WIFI_AMPDU_RX_ENABLED",
     "CONFIG_ESP_WIFI_IRAM_OPT",
     "CONFIG_ESP_WIFI_RX_IRAM_OPT",
     "CONFIG_ESP_WIFI_STATIC_RX_MGMT_BUFFER",
@@ -214,6 +213,14 @@ PRODUCT_NIMBLE_REQUIRED = {
 }
 
 PRODUCT_NIMBLE_HOST_STACK_ALLOWED = frozenset(("4096", "6144"))
+# ESP32-S31 compiles against native CONFIG_ESP_WIFI_* with PSRAM-backed Wi-Fi/lwIP.
+# Allow either the legacy compact NimBLE buffer tuple (6/16/3) or the audio-streaming
+# tuple (8-16 static RX, 16-32 dynamic RX, 8-20 static TX, 32-64 cached TX, 8-32 mgmt).
+PRODUCT_NIMBLE_WIFI_STATIC_RX_ALLOWED = frozenset(("6", "8", "10", "16"))
+PRODUCT_NIMBLE_WIFI_DYNAMIC_RX_ALLOWED = frozenset(("16", "32"))
+PRODUCT_NIMBLE_WIFI_STATIC_TX_ALLOWED = frozenset(("3", "8", "10", "12", "16", "20"))
+PRODUCT_NIMBLE_WIFI_CACHE_TX_ALLOWED = frozenset(("32", "64"))
+PRODUCT_NIMBLE_WIFI_MGMT_SBUF_ALLOWED = frozenset(("8", "16", "32"))
 
 PRODUCT_NIMBLE_FORBIDDEN = {
     "CONFIG_BT_BLUEDROID_ENABLED",
@@ -414,6 +421,14 @@ def verification_failures(
         required.update(PRODUCT_NIMBLE_REQUIRED)
         required.pop("CONFIG_BT_NIMBLE_HOST_TASK_STACK_SIZE", None)
         required.pop("CONFIG_BT_NIMBLE_MAX_CCCDS", None)
+        for _wkey in (
+            "CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM",
+            "CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM",
+            "CONFIG_ESP_WIFI_STATIC_TX_BUFFER_NUM",
+            "CONFIG_ESP_WIFI_CACHE_TX_BUFFER_NUM",
+            "CONFIG_ESP_WIFI_MGMT_SBUF_NUM",
+        ):
+            required.pop(_wkey, None)
         forbidden.difference_update(PRODUCT_NIMBLE_REQUIRED)
         forbidden.update(PRODUCT_NIMBLE_FORBIDDEN)
         if product_hogp_enabled:
@@ -453,6 +468,18 @@ def verification_failures(
                 f"in range 160..1000, got {followup_quiet_ms}"
             )
     if product_nimble_enabled:
+        for _wname, _wallowed in (
+            ("CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM", PRODUCT_NIMBLE_WIFI_STATIC_RX_ALLOWED),
+            ("CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM", PRODUCT_NIMBLE_WIFI_DYNAMIC_RX_ALLOWED),
+            ("CONFIG_ESP_WIFI_STATIC_TX_BUFFER_NUM", PRODUCT_NIMBLE_WIFI_STATIC_TX_ALLOWED),
+            ("CONFIG_ESP_WIFI_CACHE_TX_BUFFER_NUM", PRODUCT_NIMBLE_WIFI_CACHE_TX_ALLOWED),
+            ("CONFIG_ESP_WIFI_MGMT_SBUF_NUM", PRODUCT_NIMBLE_WIFI_MGMT_SBUF_ALLOWED),
+        ):
+            _wval = defines.get(_wname, "<undefined>")
+            if _wval not in _wallowed:
+                failures.append(
+                    f"{_wname}: expected one of {', '.join(sorted(_wallowed, key=int))}, got {_wval}"
+                )
         host_stack = defines.get(
             "CONFIG_BT_NIMBLE_HOST_TASK_STACK_SIZE", "<undefined>"
         )
@@ -475,6 +502,21 @@ def verification_failures(
             failures.append(
                 "CONFIG_BT_NIMBLE_MAX_CCCDS: expected an integer in "
                 f"range {min_cccds}..8, got {raw_cccds}"
+            )
+    if defines.get("CONFIG_ESP_WIFI_AMPDU_RX_ENABLED") == "1":
+        raw_ba = defines.get("CONFIG_ESP_WIFI_RX_BA_WIN")
+        try:
+            ba_win = int(raw_ba, 0) if raw_ba is not None else None
+            srx = int(defines.get("CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM", "0"), 0)
+            drx = int(defines.get("CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM", "0"), 0)
+            if ba_win is None or not 2 <= ba_win <= 16 or ba_win > drx or ba_win > (srx * 2):
+                failures.append(
+                    "CONFIG_ESP_WIFI_RX_BA_WIN: expected integer in 2..16 "
+                    f"(<= dynamic_rx={drx} and <= 2*static_rx={srx * 2}), got {raw_ba or '<undefined>'}"
+                )
+        except ValueError:
+            failures.append(
+                f"CONFIG_ESP_WIFI_RX_BA_WIN: invalid integer {raw_ba}"
             )
     quiet_level = defines.get("CONFIG_MOSAICO_WAKE_FOLLOWUP_QUIET_MAX_LEVEL")
     speech_level = defines.get("CONFIG_MOSAICO_WAKE_FOLLOWUP_ABS_LEVEL")

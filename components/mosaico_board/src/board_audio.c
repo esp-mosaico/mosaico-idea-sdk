@@ -347,7 +347,12 @@ static bool set_speaker_mute_locked(bool mute)
     if (atomic_load_explicit(&s_speaker_muted, memory_order_acquire) == mute) {
         return true;
     }
-    int result = esp_codec_dev_set_out_mute(s_spk, mute);
+    int result = ESP_CODEC_DEV_DRV_ERR;
+    for (int attempt = 0; attempt < 5; ++attempt) {
+        result = esp_codec_dev_set_out_mute(s_spk, mute);
+        if (result == ESP_CODEC_DEV_OK) break;
+        vTaskDelay(pdMS_TO_TICKS(20));
+    }
     if (result != ESP_CODEC_DEV_OK) {
         ESP_LOGE(TAG, "speaker %s failed: %d", mute ? "mute" : "unmute", result);
         return false;
@@ -1001,9 +1006,16 @@ bool board_audio_init(void)
     }
     (void)enable_aec_reference();
 
+    /* Keep the 2.5 KiB I2S TX stereo staging buffer in zero-wait internal RAM
+     * (PSRAM fallback) so Octal PSRAM display/Wi-Fi bursts cannot stall I2S DMA. */
     s_play_stereo = heap_caps_malloc(PLAY_WRITE_CHUNK_SAMPLES * 2u *
                                     sizeof(*s_play_stereo),
-                                     MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+                                     MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    if (s_play_stereo == NULL) {
+        s_play_stereo = heap_caps_malloc(PLAY_WRITE_CHUNK_SAMPLES * 2u *
+                                        sizeof(*s_play_stereo),
+                                         MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    }
     s_capture_pcm = heap_caps_malloc(
                                      CHUNK_SAMPLES *
                                      (CAPTURE_RAW_INT16_PER_FRAME + 1u) *

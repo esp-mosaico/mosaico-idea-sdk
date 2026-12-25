@@ -652,6 +652,31 @@ size_t mosaico_audio_stream_write_resample(mosaico_audio_t *a, const int16_t *pc
         return 0u;
     }
     uint32_t cap = a->stream_cap;
+    /* Fast zero-math path when producer already provides native 16 kHz mono PCM:
+     * minimizes AUDIO_LOCK hold time and avoids redundant 1-sample interpolation lag. */
+    if (src_rate == MOSAICO_AUDIO_RATE && channels == 1u) {
+        uint32_t used = stream_used_locked(a);
+        uint32_t avail = (cap - 1u) - used;
+        if (avail > 0u) {
+            size_t to_copy = frames < (size_t)avail ? frames : (size_t)avail;
+            uint32_t first = cap - a->stream_wr;
+            if ((size_t)first > to_copy) first = (uint32_t)to_copy;
+            memcpy(&a->stream_buf[a->stream_wr], pcm, (size_t)first * sizeof(int16_t));
+            a->stream_wr += first;
+            if (a->stream_wr >= cap) a->stream_wr = 0u;
+            size_t rem = to_copy - (size_t)first;
+            if (rem > 0u) {
+                memcpy(&a->stream_buf[0], pcm + first, rem * sizeof(int16_t));
+                a->stream_wr = (uint32_t)rem;
+            }
+            a->stream_prev_s = pcm[to_copy - 1u];
+            a->stream_has_prev = true;
+            a->stream_phase_q16 = 0u;
+            consumed = to_copy;
+        }
+        AUDIO_UNLOCK(a);
+        return consumed;
+    }
     for (; consumed < frames; ++consumed) {
         const int16_t *fp = pcm + consumed * channels;
         int16_t cur = (channels >= 2u)

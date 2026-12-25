@@ -347,6 +347,12 @@ static int vibe_profile_find(const board_wifi_profile_t *profiles, size_t count,
     return -1;
 }
 
+static void vibe_secure_zero(void *ptr, size_t len)
+{
+    volatile uint8_t *p = (volatile uint8_t *)ptr;
+    while (len-- > 0u) *p++ = 0u;
+}
+
 static size_t vibe_profiles_load(
     board_wifi_profile_t profiles[BOARD_WIFI_REMEMBERED_MAX])
 {
@@ -379,7 +385,7 @@ static size_t vibe_profiles_load(
             count++;
         }
     }
-    memset(password, 0, sizeof(password));
+    vibe_secure_zero(password, sizeof(password));
     return count;
 }
 
@@ -396,7 +402,7 @@ bool board_store_has_shared_wifi(void)
 {
     board_wifi_profile_t profiles[BOARD_WIFI_REMEMBERED_MAX] = {0};
     const size_t count = vibe_profiles_load(profiles);
-    memset(profiles, 0, sizeof(profiles));
+    vibe_secure_zero(profiles, sizeof(profiles));
     return count > 0u;
 }
 
@@ -410,7 +416,7 @@ bool board_store_read_shared_wifi(char ssid[33], char password[65])
     if (count == 0u) return false;
     memcpy(ssid, profiles[0].ssid, 33u);
     memcpy(password, profiles[0].password, 65u);
-    memset(profiles, 0, sizeof(profiles));
+    vibe_secure_zero(profiles, sizeof(profiles));
     return true;
 }
 
@@ -442,7 +448,7 @@ bool board_store_write_shared_wifi(const char *ssid, const char *password)
     nvs_handle_t h;
     if (nvs_open_from_partition(SYSMETA_PARTITION, VIBE_SHARED_NS,
                                 NVS_READWRITE, &h) != ESP_OK) {
-        memset(profiles, 0, sizeof(profiles));
+        vibe_secure_zero(profiles, sizeof(profiles));
         return false;
     }
     char cur_ssid[33] = {0};
@@ -453,7 +459,7 @@ bool board_store_write_shared_wifi(const char *ssid, const char *password)
         nvs_get_str(h, "wifi_ssid", cur_ssid, &s_len) == ESP_OK &&
         nvs_get_str(h, "wifi_password", cur_pass, &p_len) == ESP_OK &&
         strcmp(cur_ssid, ssid) == 0 && strcmp(cur_pass, password) == 0;
-    memset(cur_pass, 0, sizeof(cur_pass));
+    vibe_secure_zero(cur_pass, sizeof(cur_pass));
     esp_err_t err = ESP_OK;
     if (!same) {
         err = nvs_set_str(h, "wifi_ssid", ssid);
@@ -462,7 +468,7 @@ bool board_store_write_shared_wifi(const char *ssid, const char *password)
     }
     nvs_close(h);
     if (err != ESP_OK) {
-        memset(profiles, 0, sizeof(profiles));
+        vibe_secure_zero(profiles, sizeof(profiles));
         return false;
     }
 
@@ -482,7 +488,7 @@ bool board_store_write_shared_wifi(const char *ssid, const char *password)
         }
         nvs_close(hw);
     }
-    memset(profiles, 0, sizeof(profiles));
+    vibe_secure_zero(profiles, sizeof(profiles));
 
     nvs_handle_t vp;
     if (nvs_open_from_partition(SYSMETA_PARTITION, VIBE_PREFS_NS,
@@ -499,6 +505,130 @@ bool board_store_write_shared_wifi(const char *ssid, const char *password)
 
     vibe_mark_wifi_synced();
     return true;
+}
+
+static bool vibe_persist_profile_pool(
+    const board_wifi_profile_t profiles[BOARD_WIFI_REMEMBERED_MAX],
+    size_t count,
+    const char *shared_ssid,
+    const char *shared_password,
+    bool erase_shared)
+{
+    bool ok = true;
+    nvs_handle_t hw;
+    esp_err_t err = nvs_open_from_partition(SYSMETA_PARTITION, VIBE_WIFI_NS,
+                                            NVS_READWRITE, &hw);
+    if (err == ESP_OK) {
+        err = nvs_erase_all(hw);
+        for (size_t i = 0u; err == ESP_OK && i < count && i < BOARD_WIFI_REMEMBERED_MAX; i++) {
+            char skey[8];
+            char pkey[8];
+            (void)snprintf(skey, sizeof(skey), "ssid_%u", (unsigned)i);
+            (void)snprintf(pkey, sizeof(pkey), "pwd_%u", (unsigned)i);
+            err = nvs_set_str(hw, skey, profiles[i].ssid);
+            if (err == ESP_OK) err = nvs_set_str(hw, pkey, profiles[i].password);
+        }
+        if (err == ESP_OK) err = nvs_commit(hw);
+        if (err != ESP_OK) ok = false;
+        nvs_close(hw);
+    } else if (err != ESP_ERR_NVS_NOT_FOUND || count > 0u) {
+        ok = false;
+    }
+
+    nvs_handle_t hs;
+    err = nvs_open_from_partition(SYSMETA_PARTITION, VIBE_SHARED_NS,
+                                  NVS_READWRITE, &hs);
+    if (err == ESP_OK) {
+        if (erase_shared) {
+            esp_err_t e1 = nvs_erase_key(hs, "wifi_ssid");
+            if (e1 == ESP_ERR_NVS_NOT_FOUND) e1 = ESP_OK;
+            esp_err_t e2 = nvs_erase_key(hs, "wifi_password");
+            if (e2 == ESP_ERR_NVS_NOT_FOUND) e2 = ESP_OK;
+            if (e1 != ESP_OK || e2 != ESP_OK || nvs_commit(hs) != ESP_OK) ok = false;
+        } else if (shared_ssid != NULL && shared_ssid[0] != '\0') {
+            esp_err_t e1 = nvs_set_str(hs, "wifi_ssid", shared_ssid);
+            esp_err_t e2 = (e1 == ESP_OK)
+                ? nvs_set_str(hs, "wifi_password", shared_password ? shared_password : "")
+                : e1;
+            if (e2 != ESP_OK || nvs_commit(hs) != ESP_OK) ok = false;
+        }
+        nvs_close(hs);
+    } else if (err != ESP_ERR_NVS_NOT_FOUND || !erase_shared) {
+        ok = false;
+    }
+
+    vibe_mark_wifi_synced();
+    return ok;
+}
+
+bool board_store_remove_shared_wifi(const char *ssid, bool clear_active_shared)
+{
+    if (!vibe_sysmeta_ready()) return false;
+    board_wifi_profile_t profiles[BOARD_WIFI_REMEMBERED_MAX] = {0};
+    size_t count = vibe_profiles_load(profiles);
+    if (ssid != NULL && ssid[0] != '\0') {
+        const int idx = vibe_profile_find(profiles, count, ssid);
+        if (idx >= 0) {
+            for (size_t i = (size_t)idx; i + 1u < count; i++) {
+                profiles[i] = profiles[i + 1u];
+            }
+            memset(&profiles[--count], 0, sizeof(profiles[0]));
+        }
+    } else {
+        memset(profiles, 0, sizeof(profiles));
+        count = 0u;
+    }
+
+    bool erase_shared = clear_active_shared || count == 0u;
+    const char *next_ssid = NULL;
+    const char *next_pass = NULL;
+    if (!erase_shared && ssid != NULL && ssid[0] != '\0') {
+        char cur_s[33] = {0};
+        char cur_p[65] = {0};
+        if (vibe_read_shared_wifi_via_api(cur_s, cur_p) && strcmp(cur_s, ssid) == 0) {
+            next_ssid = profiles[0].ssid;
+            next_pass = profiles[0].password;
+        }
+        vibe_secure_zero(cur_p, sizeof(cur_p));
+    }
+
+    const bool ok = vibe_persist_profile_pool(profiles, count, next_ssid, next_pass, erase_shared);
+    vibe_secure_zero(profiles, sizeof(profiles));
+    return ok;
+}
+
+bool board_store_promote_shared_wifi(const char *ssid)
+{
+    if (!vibe_ssid_valid(ssid) || !vibe_sysmeta_ready()) return false;
+    board_wifi_profile_t profiles[BOARD_WIFI_REMEMBERED_MAX] = {0};
+    const size_t count = vibe_profiles_load(profiles);
+    const int idx = vibe_profile_find(profiles, count, ssid);
+    if (idx < 0) {
+        vibe_secure_zero(profiles, sizeof(profiles));
+        return false;
+    }
+    if (idx == 0) {
+        char cur_s[33] = {0};
+        char cur_p[65] = {0};
+        const bool already_primary =
+            vibe_read_shared_wifi_via_api(cur_s, cur_p) &&
+            strcmp(cur_s, profiles[0].ssid) == 0;
+        vibe_secure_zero(cur_p, sizeof(cur_p));
+        if (already_primary) {
+            vibe_secure_zero(profiles, sizeof(profiles));
+            return true;
+        }
+    } else {
+        board_wifi_profile_t chosen = profiles[idx];
+        for (size_t i = (size_t)idx; i > 0u; i--) {
+            profiles[i] = profiles[i - 1u];
+        }
+        profiles[0] = chosen;
+    }
+    const bool ok = vibe_persist_profile_pool(
+        profiles, count, profiles[0].ssid, profiles[0].password, false);
+    vibe_secure_zero(profiles, sizeof(profiles));
+    return ok;
 }
 
 bool board_store_clear_shared_wifi(void)

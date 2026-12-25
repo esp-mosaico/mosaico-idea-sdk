@@ -19,6 +19,7 @@
 
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/idf_additions.h"
 #include "freertos/queue.h"
@@ -28,7 +29,10 @@
 static const char *TAG = "product_audio";
 
 #define PRODUCT_AUDIO_TASK_STACK_BYTES 4096u
-#define PRODUCT_AUDIO_TASK_PRIORITY 4u
+/* Pin to Core 0 at Prio 8: strictly above mp_ncm/mp_ncm_rx/mosaico_mic (Prio 4-5)
+ * while staying off Core 1 so shared I2C0 unmute calls never starve Core 1 sensor/touch
+ * polls (esp_gsp Prio 5) during track start. */
+#define PRODUCT_AUDIO_TASK_PRIORITY 8u
 #define PRODUCT_AUDIO_TASK_CORE 0
 #define PRODUCT_AUDIO_RECEIVE_WAIT_MS 25u
 #define PRODUCT_AUDIO_CLOSE_WAIT_MS 1000u
@@ -202,9 +206,13 @@ static void product_audio_task(void *argument)
     QueueHandle_t queue = atomic_load_explicit(&s_stream_queue,
                                                memory_order_acquire);
     product_audio_period_t period;
+    int64_t last_play_done_us = 0;
+    int64_t last_gap_warn_us = 0;
+    uint32_t gap_count = 0;
 
     while (atomic_load_explicit(&s_stream_running, memory_order_acquire)) {
         if (!atomic_load_explicit(&s_focus_available, memory_order_acquire)) {
+            last_play_done_us = 0;
             (void)ulTaskNotifyTake(pdTRUE,
                     ticks_for_ms(PRODUCT_AUDIO_RECEIVE_WAIT_MS));
             continue;
@@ -213,6 +221,7 @@ static void product_audio_task(void *argument)
         uint8_t state = atomic_load_explicit(&s_stream_state,
                                              memory_order_acquire);
         if (state == MOSAICO_BOARD_PRODUCT_AUDIO_STREAM_PRIMING) {
+            last_play_done_us = 0;
             if (uxQueueMessagesWaiting(queue) <
                     MOSAICO_BOARD_PRODUCT_AUDIO_STREAM_PRIME_PERIODS) {
                 (void)ulTaskNotifyTake(pdTRUE,
@@ -277,11 +286,32 @@ static void product_audio_task(void *argument)
          * preempting it; the slot no-ops when no cue is queued. */
         board_ui_cue_mix_period(period.samples,
                                 MOSAICO_BOARD_PRODUCT_AUDIO_STREAM_PERIOD_SAMPLES);
+        int64_t play_t0 = esp_timer_get_time();
         esp_err_t error = board_voice_play_product_stream_pcm(
                 period.samples,
                 MOSAICO_BOARD_PRODUCT_AUDIO_STREAM_PERIOD_SAMPLES,
                 period.lifecycle_epoch,
                 period.focus_epoch);
+        int64_t play_t1 = esp_timer_get_time();
+        if (error == ESP_OK) {
+            if (last_play_done_us != 0) {
+                int64_t dt_us = play_t1 - last_play_done_us;
+                if (dt_us > 45000LL) {
+                    gap_count++;
+                    if (play_t1 - last_gap_warn_us >= 2000000LL) {
+                        ESP_LOGW(TAG, "I2S period gap=%ldms write=%ldms q=%u gaps=%lu",
+                                 (long)(dt_us / 1000LL),
+                                 (long)((play_t1 - play_t0) / 1000LL),
+                                 (unsigned)uxQueueMessagesWaiting(queue),
+                                 (unsigned long)gap_count);
+                        last_gap_warn_us = play_t1;
+                    }
+                }
+            }
+            last_play_done_us = play_t1;
+        } else {
+            last_play_done_us = 0;
+        }
         if (error == ESP_ERR_INVALID_STATE) {
             /* The voice owner publishes every focus transition while holding
              * its turn lock. A delayed worker must not overwrite a newer

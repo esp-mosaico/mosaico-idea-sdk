@@ -297,17 +297,51 @@ static int scan_ssid_compare(const provision_ap_t *left,
     return exact < 0 ? -1 : (exact > 0 ? 1 : 0);
 }
 
-static void sort_scan_aps_by_ssid(provision_ap_t *aps, uint8_t count)
+static size_t scan_ssid_saved_rank(
+        const uint8_t *ssid_bytes,
+        size_t ssid_len,
+        const char saved_ssids[MOSAICO_BOARD_WIFI_REMEMBERED_MAX][33],
+        size_t saved_count)
 {
+    if (ssid_bytes == NULL || ssid_len == 0 || ssid_len > PROV_SSID_MAX) {
+        return MOSAICO_BOARD_WIFI_REMEMBERED_MAX;
+    }
+    for (size_t i = 0; i < saved_count; i++) {
+        if (strlen(saved_ssids[i]) == ssid_len &&
+            memcmp(saved_ssids[i], ssid_bytes, ssid_len) == 0) {
+            return i;
+        }
+    }
+    return MOSAICO_BOARD_WIFI_REMEMBERED_MAX;
+}
+
+static void sort_scan_aps_vibe_order(
+        provision_ap_t *aps,
+        uint8_t count,
+        const char saved_ssids[MOSAICO_BOARD_WIFI_REMEMBERED_MAX][33],
+        size_t saved_count)
+{
+    size_t ranks[PROV_SCAN_LIMIT];
+    for (uint8_t i = 0; i < count && i < PROV_SCAN_LIMIT; i++) {
+        ranks[i] = scan_ssid_saved_rank(aps[i].ssid, aps[i].ssid_len,
+                                        saved_ssids, saved_count);
+    }
     for (uint8_t i = 1; i < count; i++) {
         provision_ap_t candidate = aps[i];
+        size_t cand_rank = ranks[i];
         uint8_t position = i;
-        while (position > 0 &&
-               scan_ssid_compare(&candidate, &aps[position - 1]) < 0) {
+        while (position > 0) {
+            size_t prev_rank = ranks[position - 1];
+            int cmp = (prev_rank != cand_rank)
+                          ? (cand_rank < prev_rank ? -1 : 1)
+                          : scan_ssid_compare(&candidate, &aps[position - 1]);
+            if (cmp >= 0) break;
             aps[position] = aps[position - 1];
+            ranks[position] = ranks[position - 1];
             position--;
         }
         aps[position] = candidate;
+        ranks[position] = cand_rank;
     }
 }
 
@@ -381,6 +415,10 @@ board_prov_scan_done_t board_prov_scan_done(const wifi_event_sta_scan_done_t *ev
         tap.on_end(tap_ctx);
     }
 
+    char saved_ssids[MOSAICO_BOARD_WIFI_REMEMBERED_MAX][33] = {{0}};
+    const size_t saved_count = mosaico_board_network_remembered_copy(
+            saved_ssids, MOSAICO_BOARD_WIFI_REMEMBERED_MAX);
+
     provision_ap_t filtered[PROV_SCAN_LIMIT] = {0};
     uint8_t filtered_count = 0;
     for (uint16_t i = 0; i < count; i++) {
@@ -401,16 +439,28 @@ board_prov_scan_done_t board_prov_scan_done(const wifi_event_sta_scan_done_t *ev
         if (duplicate) continue;
 
         provision_ap_t *target = NULL;
+        const bool cand_saved =
+                scan_ssid_saved_rank(records[i].ssid, ssid_len,
+                                     saved_ssids, saved_count) < saved_count;
         if (filtered_count < PROV_SCAN_LIMIT) {
             target = &filtered[filtered_count++];
         } else {
-            uint8_t weakest = 0;
-            for (uint8_t j = 1; j < filtered_count; j++) {
-                if (filtered[j].rssi < filtered[weakest].rssi) {
+            /* Vibe Mode eviction protection: never evict a saved AP with an
+             * unsaved one, and let any newly seen saved AP replace the weakest
+             * unsaved entry. */
+            uint8_t weakest = PROV_SCAN_LIMIT;
+            for (uint8_t j = 0; j < filtered_count; j++) {
+                if (scan_ssid_saved_rank(filtered[j].ssid, filtered[j].ssid_len,
+                                         saved_ssids, saved_count) < saved_count) {
+                    continue;
+                }
+                if (weakest == PROV_SCAN_LIMIT ||
+                    filtered[j].rssi < filtered[weakest].rssi) {
                     weakest = j;
                 }
             }
-            if (records[i].rssi > filtered[weakest].rssi) {
+            if (weakest < filtered_count &&
+                (cand_saved || records[i].rssi > filtered[weakest].rssi)) {
                 target = &filtered[weakest];
             }
         }
@@ -423,7 +473,7 @@ board_prov_scan_done_t board_prov_scan_done(const wifi_event_sta_scan_done_t *ev
         }
     }
     free(records);
-    sort_scan_aps_by_ssid(filtered, filtered_count);
+    sort_scan_aps_vibe_order(filtered, filtered_count, saved_ssids, saved_count);
 
     scan_cache_lock();
     const uint32_t gen = scan_generation_bump();

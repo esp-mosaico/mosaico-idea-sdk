@@ -78,20 +78,7 @@ static const char *TAG = "board_network";
 #define STATION_RECONNECT_MAX_US (30 * 1000 * 1000)
 #define STATION_REASSOCIATE_REASON_BYTES 48
 
-#ifdef CONFIG_WIFI_RMT_STATIC_RX_BUFFER_NUM
-#if defined(CONFIG_WIFI_RMT_AMPDU_TX_ENABLED)
-#define WIFI_AMPDU_TX_STATUS "on"
-#else
-#define WIFI_AMPDU_TX_STATUS "off"
-#endif
-#if defined(CONFIG_WIFI_RMT_AMPDU_RX_ENABLED)
-#define WIFI_AMPDU_RX_STATUS "on"
-#else
-#define WIFI_AMPDU_RX_STATUS "off"
-#endif
-#define WIFI_STATIC_RX_BUFFER_NUM CONFIG_WIFI_RMT_STATIC_RX_BUFFER_NUM
-#define WIFI_DYNAMIC_RX_BUFFER_NUM CONFIG_WIFI_RMT_DYNAMIC_RX_BUFFER_NUM
-#else
+#ifdef CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM
 #if defined(CONFIG_ESP_WIFI_AMPDU_TX_ENABLED)
 #define WIFI_AMPDU_TX_STATUS "on"
 #else
@@ -104,6 +91,19 @@ static const char *TAG = "board_network";
 #endif
 #define WIFI_STATIC_RX_BUFFER_NUM CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM
 #define WIFI_DYNAMIC_RX_BUFFER_NUM CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM
+#else
+#if defined(CONFIG_WIFI_RMT_AMPDU_TX_ENABLED)
+#define WIFI_AMPDU_TX_STATUS "on"
+#else
+#define WIFI_AMPDU_TX_STATUS "off"
+#endif
+#if defined(CONFIG_WIFI_RMT_AMPDU_RX_ENABLED)
+#define WIFI_AMPDU_RX_STATUS "on"
+#else
+#define WIFI_AMPDU_RX_STATUS "off"
+#endif
+#define WIFI_STATIC_RX_BUFFER_NUM CONFIG_WIFI_RMT_STATIC_RX_BUFFER_NUM
+#define WIFI_DYNAMIC_RX_BUFFER_NUM CONFIG_WIFI_RMT_DYNAMIC_RX_BUFFER_NUM
 #endif
 
 ESP_EVENT_DEFINE_BASE(BOARD_NETWORK_EVENTS);
@@ -259,6 +259,7 @@ static board_wifi_profile_t s_remembered[BOARD_WIFI_REMEMBERED_MAX];
 static size_t s_remembered_count;
 static portMUX_TYPE s_remembered_lock = portMUX_INITIALIZER_UNLOCKED;
 static uint32_t s_attempted_mask;
+static bool s_fallback_switched;
 static uint8_t s_reconnect_failures;
 static _Atomic uint32_t s_wifi_change_seq;
 static _Atomic uint8_t s_wifi_change_status;
@@ -674,6 +675,21 @@ bool mosaico_board_network_is_remembered(const char *ssid)
     return board_network_is_remembered_ssid(ssid);
 }
 
+size_t mosaico_board_network_remembered_copy(char out_ssids[][33], size_t capacity)
+{
+    if (out_ssids == NULL || capacity == 0u) return 0u;
+    size_t n = 0u;
+    portENTER_CRITICAL(&s_remembered_lock);
+    for (size_t i = 0u;
+         i < s_remembered_count && i < BOARD_WIFI_REMEMBERED_MAX && n < capacity;
+         i++) {
+        strlcpy(out_ssids[n], s_remembered[i].ssid, 33u);
+        n++;
+    }
+    portEXIT_CRITICAL(&s_remembered_lock);
+    return n;
+}
+
 bool mosaico_board_network_change_snapshot(
     uint32_t *out_seq, mosaico_board_wifi_change_status_t *out_status)
 {
@@ -687,15 +703,43 @@ bool mosaico_board_network_change_snapshot(
     return board_network_ready();
 }
 
-esp_err_t mosaico_board_network_forget(void)
+esp_err_t mosaico_board_network_forget_ssid(const char *ssid)
 {
     if (!board_network_ready() ||
         atomic_load_explicit(&s_shutting_down, memory_order_acquire)) {
         return ESP_ERR_INVALID_STATE;
     }
+    board_wifi_ssid_req_t req = {0};
+    if (ssid != NULL && ssid[0] != '\0') {
+        const size_t len = strnlen(ssid, PROV_SSID_MAX + 1u);
+        if (len == 0u || len > PROV_SSID_MAX) return ESP_ERR_INVALID_SIZE;
+        memcpy(req.ssid, ssid, len);
+    }
     esp_err_t err = esp_event_post(BOARD_NETWORK_EVENTS,
                                    BOARD_NETWORK_EVENT_FORGET,
-                                   NULL, 0, 0);
+                                   &req, sizeof(req), 0);
+    return err == ESP_OK ? ESP_OK : ESP_ERR_INVALID_STATE;
+}
+
+esp_err_t mosaico_board_network_forget(void)
+{
+    return mosaico_board_network_forget_ssid(NULL);
+}
+
+esp_err_t mosaico_board_network_promote_ssid(const char *ssid)
+{
+    if (!board_network_ready() ||
+        atomic_load_explicit(&s_shutting_down, memory_order_acquire)) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (ssid == NULL || ssid[0] == '\0') return ESP_ERR_INVALID_ARG;
+    const size_t len = strnlen(ssid, PROV_SSID_MAX + 1u);
+    if (len == 0u || len > PROV_SSID_MAX) return ESP_ERR_INVALID_SIZE;
+    board_wifi_ssid_req_t req = {0};
+    memcpy(req.ssid, ssid, len);
+    esp_err_t err = esp_event_post(BOARD_NETWORK_EVENTS,
+                                   BOARD_NETWORK_EVENT_PROMOTE_SSID,
+                                   &req, sizeof(req), 0);
     return err == ESP_OK ? ESP_OK : ESP_ERR_INVALID_STATE;
 }
 
@@ -779,6 +823,10 @@ static esp_err_t wifi_apply_sta_config(const wifi_config_t *cfg,
                                        bool persist_flash)
 {
     wifi_config_t copy = *cfg;
+    /* Always scan all channels and associate with the strongest BSSID so
+     * multi-AP office/mesh SSIDs never latch onto a distant weak AP. */
+    copy.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
+    copy.sta.sort_method = WIFI_CONNECT_AP_BY_SIGNAL;
     esp_err_t err = wifi_select_sta_storage(!persist_flash);
     if (err == ESP_OK) {
         err = esp_wifi_set_config(WIFI_IF_STA, &copy);
@@ -835,6 +883,7 @@ static void station_try_auto_switch_profile(void)
            strnlen(fallback.password, PROV_PASSWORD_MAX));
     cfg.sta.failure_retry_cnt = 0;
     if (wifi_apply_sta_config(&cfg, true) == ESP_OK) {
+        s_fallback_switched = true;
         s_reconnect_failures = 0;
         s_station_reconnect_delay_us = STATION_RECONNECT_INITIAL_US;
         board_network_state_set(MOSAICO_BOARD_NETWORK_CONNECTING,
@@ -2501,35 +2550,130 @@ static void station_report(mosaico_wifi_change_result_t result)
     board_post_wifi_change((uint8_t)result);
 }
 
-static void handle_network_forget(void)
+static void handle_network_forget(const board_wifi_ssid_req_t *req)
 {
     if (s_prov_phase != PROV_PHASE_IDLE || s_session_radio_active ||
         board_session_ap_owns_radio() ||
         atomic_load_explicit(&s_cleanup_active, memory_order_acquire)) {
         return;
     }
+
+    char active_ssid[PROV_SSID_MAX + 1] = {0};
+    wifi_config_t cur = {0};
+    if (esp_wifi_get_config(WIFI_IF_STA, &cur) == ESP_OK) {
+        const size_t n = strnlen((const char *)cur.sta.ssid, PROV_SSID_MAX);
+        memcpy(active_ssid, cur.sta.ssid, n);
+    }
+    secure_zero(&cur, sizeof(cur));
+
+    char target[PROV_SSID_MAX + 1] = {0};
+    if (req != NULL && req->ssid[0] != '\0') {
+        strlcpy(target, req->ssid, sizeof(target));
+    } else if (active_ssid[0] != '\0') {
+        strlcpy(target, active_ssid, sizeof(target));
+    } else {
+        portENTER_CRITICAL(&s_remembered_lock);
+        if (s_remembered_count > 0u) {
+            strlcpy(target, s_remembered[0].ssid, sizeof(target));
+        }
+        portEXIT_CRITICAL(&s_remembered_lock);
+    }
+
+    const bool clear_all = (target[0] == '\0');
+    const bool is_active =
+        clear_all || (active_ssid[0] != '\0' && strcmp(active_ssid, target) == 0);
+
+    portENTER_CRITICAL(&s_remembered_lock);
+    if (clear_all) {
+        secure_zero(s_remembered, sizeof(s_remembered));
+        s_remembered_count = 0u;
+    } else {
+        const int idx = remembered_find(target);
+        if (idx >= 0) {
+            for (size_t i = (size_t)idx; i + 1u < s_remembered_count; i++) {
+                s_remembered[i] = s_remembered[i + 1u];
+            }
+            secure_zero(&s_remembered[--s_remembered_count], sizeof(s_remembered[0]));
+        }
+    }
+    const size_t remaining = s_remembered_count;
+    portEXIT_CRITICAL(&s_remembered_lock);
+
+    if (clear_all) {
+        (void)board_store_clear_shared_wifi();
+    } else {
+        (void)board_store_remove_shared_wifi(target, is_active);
+    }
+
+    if (!is_active) {
+        if (remaining == 0u && active_ssid[0] == '\0') {
+            (void)board_store_set_provisioned(false);
+            board_network_state_set_credentials(false);
+        }
+        ESP_LOGI(TAG, "Removed inactive saved Wi-Fi \"%s\" (%u remaining)",
+                 target, (unsigned)remaining);
+        return;
+    }
+
     board_station_change_abort(&s_station_change, "forget");
     station_reconnect_reset();
     user_scan_clear();
     board_prov_scan_stop();
     s_credentials_validated = false;
-    portENTER_CRITICAL(&s_remembered_lock);
-    secure_zero(s_remembered, sizeof(s_remembered));
-    s_remembered_count = 0u;
-    portEXIT_CRITICAL(&s_remembered_lock);
     s_attempted_mask = 0u;
+    s_fallback_switched = false;
     s_reconnect_failures = 0u;
-
-    (void)board_store_clear_shared_wifi();
-    (void)board_store_set_provisioned(false);
+    if (remaining == 0u) {
+        (void)board_store_set_provisioned(false);
+    }
 
     wifi_config_t blank = {0};
     (void)esp_wifi_disconnect();
     (void)wifi_apply_sta_config(&blank, true);
+    /* Active STA config was explicitly cleared so station stays OFFLINE until
+     * user picks another network or reboots (remaining saved networks stay in
+     * s_remembered + sysmeta/wifi). */
     board_network_state_set_credentials(false);
     public_state_set_online(false);
     board_network_state_set(MOSAICO_BOARD_NETWORK_OFFLINE, "", NULL, 0);
-    ESP_LOGI(TAG, "Wi-Fi credentials forgotten (local + Vibe shared sysmeta)");
+    ESP_LOGI(TAG, "Forgot active Wi-Fi \"%s\" (%u other saved kept)",
+             target, (unsigned)remaining);
+}
+
+static void handle_network_promote(const board_wifi_ssid_req_t *req)
+{
+    if (req == NULL || req->ssid[0] == '\0') return;
+    bool found = false;
+    portENTER_CRITICAL(&s_remembered_lock);
+    const int idx = remembered_find(req->ssid);
+    if (idx >= 0) {
+        found = true;
+        if (idx > 0) {
+            board_wifi_profile_t chosen = s_remembered[idx];
+            for (size_t i = (size_t)idx; i > 0u; i--) {
+                s_remembered[i] = s_remembered[i - 1u];
+            }
+            s_remembered[0] = chosen;
+        }
+    }
+    portEXIT_CRITICAL(&s_remembered_lock);
+    if (found) {
+        /* Keep s_attempted_mask aligned to the currently configured SSID's new
+         * slot so any future disconnect tries the promoted #1 profile first. */
+        wifi_config_t cur = {0};
+        if (esp_wifi_get_config(WIFI_IF_STA, &cur) == ESP_OK) {
+            char cur_ssid[PROV_SSID_MAX + 1] = {0};
+            memcpy(cur_ssid, cur.sta.ssid,
+                   strnlen((const char *)cur.sta.ssid, PROV_SSID_MAX));
+            portENTER_CRITICAL(&s_remembered_lock);
+            const int cur_idx = remembered_find(cur_ssid);
+            portEXIT_CRITICAL(&s_remembered_lock);
+            s_attempted_mask = cur_idx >= 0 ? (1u << (unsigned)cur_idx) : 0u;
+        }
+        secure_zero(&cur, sizeof(cur));
+        (void)board_store_promote_shared_wifi(req->ssid);
+        ESP_LOGI(TAG, "Promoted saved Wi-Fi \"%s\" to priority #1", req->ssid);
+    }
 }
 
 static int64_t station_now_us(void)
@@ -2574,12 +2718,15 @@ static void station_change_request(const provision_request_t *request)
     memcpy(credentials.ssid, request->ssid, request->ssid_len);
     memcpy(credentials.password, request->password, request->password_len);
     if (credentials.password[0] == '\0') {
+        portENTER_CRITICAL(&s_remembered_lock);
         const int saved_idx = remembered_find(credentials.ssid);
         if (saved_idx >= 0 && s_remembered[saved_idx].password[0] != '\0') {
             strlcpy(credentials.password, s_remembered[saved_idx].password,
                     sizeof(credentials.password));
         }
+        portEXIT_CRITICAL(&s_remembered_lock);
     }
+    s_fallback_switched = false;
     user_scan_clear();
     board_prov_scan_stop();
     station_reconnect_cancel();
@@ -2794,15 +2941,25 @@ static void ip_event_handler(int32_t event_id, void *event_data)
         }
         board_network_state_set(MOSAICO_BOARD_NETWORK_ONLINE,
                                 ssid[0] ? ssid : NULL, ipv4, rssi);
-        if (event) ESP_LOGI(TAG, "Station online at " IPSTR, IP2STR(&event->ip_info.ip));
+        if (event) {
+            ESP_LOGW(TAG, "Station online at " IPSTR " ch=%u rssi=%d bssid=%02x:%02x:%02x:%02x:%02x:%02x",
+                     IP2STR(&event->ip_info.ip), (unsigned)ap.primary, (int)rssi,
+                     ap.bssid[0], ap.bssid[1], ap.bssid[2], ap.bssid[3], ap.bssid[4], ap.bssid[5]);
+        }
         board_station_change_got_ip(&s_station_change);
         if (s_prov_phase == PROV_PHASE_CONNECTING) {
             complete_provisioning();
-        } else if (ssid[0] != '\0' && remembered_find(ssid) > 0) {
-            /* A fallback profile succeeded: promote it to MRU slot 0. */
+        } else if (s_fallback_switched && ssid[0] != '\0' && remembered_find(ssid) > 0) {
+            /* Only promote when an auto-switch fallback succeeded; never undo a
+             * user's explicit priority promote on a routine DHCP lease renewal. */
+            s_fallback_switched = false;
             station_sync_shared_wifi();
         } else {
-            s_attempted_mask = 1u;
+            s_fallback_switched = false;
+            portENTER_CRITICAL(&s_remembered_lock);
+            const int cur_idx = ssid[0] != '\0' ? remembered_find(ssid) : 0;
+            portEXIT_CRITICAL(&s_remembered_lock);
+            s_attempted_mask = cur_idx >= 0 ? (1u << (unsigned)cur_idx) : 1u;
         }
         station_web_ensure();
     } else if (event_id == IP_EVENT_STA_LOST_IP) {
@@ -3037,7 +3194,9 @@ static void network_event_handler(void *arg, esp_event_base_t event_base,
             } else if (event_id == BOARD_NETWORK_EVENT_USER_SCAN_TICK) {
                 handle_user_scan_tick();
             } else if (event_id == BOARD_NETWORK_EVENT_FORGET) {
-                handle_network_forget();
+                handle_network_forget((const board_wifi_ssid_req_t *)event_data);
+            } else if (event_id == BOARD_NETWORK_EVENT_PROMOTE_SSID) {
+                handle_network_promote((const board_wifi_ssid_req_t *)event_data);
             } else if (event_id == BOARD_NETWORK_EVENT_SCAN_REQUEST) {
                 request_provision_scan();
             } else if (event_id == BOARD_NETWORK_EVENT_POWER_POLICY_CHANGED) {
@@ -3178,6 +3337,7 @@ bool board_network_init(const mosaico_board_portal_config_t *portal)
     secure_zero(s_remembered, sizeof(s_remembered));
     s_remembered_count = 0;
     portEXIT_CRITICAL(&s_remembered_lock);
+    s_fallback_switched = false;
     board_station_change_init(&s_station_change, &s_station_ops);
     atomic_store_explicit(&s_sta_change_active, false, memory_order_release);
     portal_status_set(PORTAL_STATE_WAITING, NULL);
@@ -3263,6 +3423,17 @@ bool board_network_init(const mosaico_board_portal_config_t *portal)
         if (err == ESP_OK) err = esp_wifi_set_mode(WIFI_MODE_STA);
     }
     if (err != ESP_OK) goto fail;
+#if defined(ESP_PLATFORM) && CONFIG_IDF_TARGET_ESP32S31
+    /* Sustained streaming on some 802.11ax APs can hit S31 Wi-Fi ROM RX stalls;
+     * cap STA to 11b/g/n HT for consistent low-jitter audio throughput. */
+    esp_err_t proto_err = esp_wifi_set_protocol(
+            WIFI_IF_STA,
+            WIFI_PROTOCOL_11B | WIFI_PROTOCOL_11G | WIFI_PROTOCOL_11N);
+    if (proto_err != ESP_OK) {
+        ESP_LOGW(TAG, "STA HT protocol cap skipped: %s",
+                 esp_err_to_name(proto_err));
+    }
+#endif
 
     wifi_config_t stored = {0};
     err = esp_wifi_get_config(WIFI_IF_STA, &stored);
@@ -3271,6 +3442,11 @@ bool board_network_init(const mosaico_board_portal_config_t *portal)
     if (err != ESP_OK) goto fail;
     bool stored_credentials = strnlen((const char *)stored.sta.ssid,
                                       sizeof(stored.sta.ssid)) > 0;
+    if (stored_credentials &&
+        (stored.sta.scan_method != WIFI_ALL_CHANNEL_SCAN ||
+         stored.sta.sort_method != WIFI_CONNECT_AP_BY_SIGNAL)) {
+        (void)wifi_apply_sta_config(&stored, !s_wifi_nvs_degraded);
+    }
     board_network_state_set_credentials(stored_credentials);
     s_credentials_validated = stored_credentials &&
                               (s_remembered_count > 0u ||
@@ -3516,6 +3692,7 @@ bool board_network_shutdown(void)
     secure_zero(s_remembered, sizeof(s_remembered));
     s_remembered_count = 0;
     portEXIT_CRITICAL(&s_remembered_lock);
+    s_fallback_switched = false;
     s_deferred_cancel = false;
     s_captive_configured = false;
     s_ap_ip_be = 0;

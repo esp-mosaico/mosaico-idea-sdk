@@ -58,7 +58,13 @@ typedef enum {
     BOARD_NETWORK_EVENT_USER_SCAN_REQUEST,
     BOARD_NETWORK_EVENT_USER_SCAN_TICK,
     BOARD_NETWORK_EVENT_FORGET,
+    BOARD_NETWORK_EVENT_PROMOTE_SSID,
 } board_network_event_id_t;
+
+/* Payload for BOARD_NETWORK_EVENT_FORGET (empty = active SSID) and PROMOTE_SSID. */
+typedef struct {
+    char ssid[PROV_SSID_MAX + 1];
+} board_wifi_ssid_req_t;
 
 /* The APPLY_CREDENTIALS and STATION_CHANGE payload: validated credentials. */
 typedef struct {
